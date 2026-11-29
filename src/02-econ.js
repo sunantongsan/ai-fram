@@ -2,7 +2,8 @@
 var onToast = function () {};      // set by the UI
 var onLevelUp = function () {};
 
-function robotReady() { return D.lvl >= UPGRADES.robot.lvl && !!D.up.robot; }
+function isRobot(who) { return who === 'robot' || who === 'robot2'; }
+function robotReady(who) { return D.lvl >= UPGRADES.robot.lvl && D.up.robot >= (who === 'robot2' ? 2 : 1); }
 function grantRobotReward() {
   if (!ROBOT_LAUNCH_PROMO || D.lvl < UPGRADES.robot.lvl || D.up.robot) return false;
   D.up.robot = 1;
@@ -105,9 +106,10 @@ function buyItem(key, atCoop) {
 }
 function buyUpgrade(key) {
   var u = UPGRADES[key];
-  if (key === 'robot' && ROBOT_LAUNCH_PROMO) return false;
-  if (D.up[key] || D.lvl < u.lvl || !spend(u.price)) return false;
-  D.up[key] = 1; gainXp(20); return true;
+  var count = Number(D.up[key]) || 0;
+  if (key === 'robot' && ROBOT_LAUNCH_PROMO && !count) return false;
+  if (count >= (key === 'robot' ? 2 : 1) || D.lvl < u.lvl || !spend(u.price)) return false;
+  D.up[key] = count + 1; gainXp(20); return true;
 }
 
 // Moisture deduction (หักความชื้น): every point over 15% costs 2% of the price.

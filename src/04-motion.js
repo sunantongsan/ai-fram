@@ -10,8 +10,8 @@ function actorPose(name, row, phase, w, size, fallback) {
   g.restore();
 }
 function drawFieldHand(t, who) {
-  var w = W[who], robot = who === 'robot';
-  if (robot ? !robotReady() : t < D.help.awayUntil) return;
+  var w = W[who], robot = isRobot(who);
+  if (robot ? !robotReady(who) : t < D.help.awayUntil) return;
   var clip = w.moving ? (w.back ? 'back' : 'walk') : 'idle';
   var phase = w.moving ? w.distance / 31 : t / 2500;
   if (w.working && w.job) {
@@ -83,6 +83,7 @@ function tillProgress(r, progress) {
 function drawPaddy(p, r, t) {
   var work = W.farmer.job;
   if (!work || work.plot !== p.id || !rowWork(work.kind)) work = W.robot.job;
+  if (!work || work.plot !== p.id || !rowWork(work.kind)) work = W.robot2.job;
   var sow = work && work.plot === p.id && work.kind === 'plant';
   var cut = work && work.plot === p.id && work.kind === 'harvest';
   var crop = p.st === 'grow' || p.st === 'ripe';

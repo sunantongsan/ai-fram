@@ -7,7 +7,7 @@ var YEAR_DAYS = 12;
 var OFFLINE_CAP = 8 * 3600000;    // at most 8 hours simulated while away
 
 // Work times (ms) before speed bonuses.
-var T = { plow: 30000, plant: 24000, water: 8000, fert: 8000, weed: 10000, harvest: 30000 };
+var T = { plow: 36000, plant: 28800, water: 9600, fert: 9600, weed: 12000, harvest: 36000 };
 var GROW_MS = 360000;             // seedling to ripe with enough water
 var BASE_YIELD = 450;             // kg paddy per rai (ไร่), a typical Thai yield
 var YARD_CAP = 1500;              // drying yard (ลานตาก) capacity, kg
@@ -60,7 +60,7 @@ function freshSave() {
     inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
-    tasks: { farmer: [], buffalo: [], robot: [] }, fieldHand: 'farmer',
+    tasks: { farmer: [], buffalo: [], robot: [], robot2: [] }, fieldHand: 'farmer',
     tui: { happy: 60, dungT: 0 },               // เจ้าทุย the buffalo
     day: -1, market: null, events: [], news: [],
     rain: 0, rainWarn: 0, drought: false, fertCost: 1,
@@ -85,7 +85,8 @@ function loadSave() {
         var f = freshSave();
         for (var k in f) if (s[k] === undefined) s[k] = f[k];
         if (!Array.isArray(s.tasks.robot)) s.tasks.robot = [];
-        if (s.fieldHand !== 'robot') s.fieldHand = 'farmer';
+        if (!Array.isArray(s.tasks.robot2)) s.tasks.robot2 = [];
+        if (s.fieldHand !== 'robot' && s.fieldHand !== 'robot2') s.fieldHand = 'farmer';
         return s;
       }
     }

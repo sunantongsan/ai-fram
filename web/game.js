@@ -9,7 +9,7 @@ var YEAR_DAYS = 12;
 var OFFLINE_CAP = 8 * 3600000;    // at most 8 hours simulated while away
 
 // Work times (ms) before speed bonuses.
-var T = { plow: 30000, plant: 24000, water: 8000, fert: 8000, weed: 10000, harvest: 30000 };
+var T = { plow: 36000, plant: 28800, water: 9600, fert: 9600, weed: 12000, harvest: 36000 };
 var GROW_MS = 360000;             // seedling to ripe with enough water
 var BASE_YIELD = 450;             // kg paddy per rai (ไร่), a typical Thai yield
 var YARD_CAP = 1500;              // drying yard (ลานตาก) capacity, kg
@@ -62,7 +62,7 @@ function freshSave() {
     inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
-    tasks: { farmer: [], buffalo: [], robot: [] }, fieldHand: 'farmer',
+    tasks: { farmer: [], buffalo: [], robot: [], robot2: [] }, fieldHand: 'farmer',
     tui: { happy: 60, dungT: 0 },               // เจ้าทุย the buffalo
     day: -1, market: null, events: [], news: [],
     rain: 0, rainWarn: 0, drought: false, fertCost: 1,
@@ -87,7 +87,8 @@ function loadSave() {
         var f = freshSave();
         for (var k in f) if (s[k] === undefined) s[k] = f[k];
         if (!Array.isArray(s.tasks.robot)) s.tasks.robot = [];
-        if (s.fieldHand !== 'robot') s.fieldHand = 'farmer';
+        if (!Array.isArray(s.tasks.robot2)) s.tasks.robot2 = [];
+        if (s.fieldHand !== 'robot' && s.fieldHand !== 'robot2') s.fieldHand = 'farmer';
         return s;
       }
     }
@@ -105,7 +106,8 @@ function seasonOf(day) { return ((day % YEAR_DAYS) + YEAR_DAYS) % YEAR_DAYS; }
 var onToast = function () {};      // set by the UI
 var onLevelUp = function () {};
 
-function robotReady() { return D.lvl >= UPGRADES.robot.lvl && !!D.up.robot; }
+function isRobot(who) { return who === 'robot' || who === 'robot2'; }
+function robotReady(who) { return D.lvl >= UPGRADES.robot.lvl && D.up.robot >= (who === 'robot2' ? 2 : 1); }
 function grantRobotReward() {
   if (!ROBOT_LAUNCH_PROMO || D.lvl < UPGRADES.robot.lvl || D.up.robot) return false;
   D.up.robot = 1;
@@ -208,9 +210,10 @@ function buyItem(key, atCoop) {
 }
 function buyUpgrade(key) {
   var u = UPGRADES[key];
-  if (key === 'robot' && ROBOT_LAUNCH_PROMO) return false;
-  if (D.up[key] || D.lvl < u.lvl || !spend(u.price)) return false;
-  D.up[key] = 1; gainXp(20); return true;
+  var count = Number(D.up[key]) || 0;
+  if (key === 'robot' && ROBOT_LAUNCH_PROMO && !count) return false;
+  if (count >= (key === 'robot' ? 2 : 1) || D.lvl < u.lvl || !spend(u.price)) return false;
+  D.up[key] = count + 1; gainXp(20); return true;
 }
 
 // Moisture deduction (หักความชื้น): every point over 15% costs 2% of the price.
@@ -293,7 +296,7 @@ function economyTick(t) {
 // World layout (logical units, 400 x 760). Shared with the renderer.
 var L = {
   house: { x: 72, y: 150 }, yard: { x: 200, y: 162, w: 112, h: 58 }, barn: { x: 336, y: 148 },
-  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 } },
+  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 }, robot2: { x: 317, y: 224 } },
   plot: function (i) { var c = i % 2, r = (i / 2) | 0; return { x: 22 + c * 182, y: 250 + r * 122, w: 174, h: 110 }; },
   wallow: { x: 46, y: 213 },   // the mud wallow (ปลัก) beside the house
   mill: { x: 92, y: 668 }, coop: { x: 310, y: 668 }, road: 612,
@@ -311,7 +314,7 @@ var JOB = {
 };
 
 // Live (non-saved) worker positions for walking.
-var WORKER_NAME = { farmer: 'ลุงมี', buffalo: 'เจ้าทุย', robot: 'เจ้าหัวมัน' };
+var WORKER_NAME = { farmer: 'ลุงมี', buffalo: 'เจ้าทุย', robot: 'เจ้าหัวมัน 1', robot2: 'เจ้าหัวมัน 2' };
 var W = {};
 Object.keys(L.home).forEach(function (who) {
   W[who] = { x: L.home[who].x, y: L.home[who].y, face: 1, moving: false, working: false };
@@ -354,8 +357,8 @@ function order(kind, plotId, fieldHand) {
   var p = D.plots[plotId], why = canDo(kind, p);
   if (why) return why;
   var who = JOB[kind].who;
-  if (who === 'farmer' && fieldHand === 'robot') who = 'robot';
-  if (who === 'robot' && !robotReady()) return 'ยังไม่ได้ปลดล็อกเจ้าหัวมัน';
+  if (who === 'farmer' && isRobot(fieldHand)) who = fieldHand;
+  if (isRobot(who) && !robotReady(who)) return 'ยังไม่ได้ปลดล็อกเจ้าหัวมัน';
   var q = D.tasks[who];
   if (q.length >= 4) return WORKER_NAME[who] + 'มีงานเต็มคิวแล้ว (4 งาน)';
   if (kind === 'plant') D.inv.seed--;                     // reserve materials when ordering
@@ -438,7 +441,7 @@ function workerTick(who, t, dt) {
   }
   if (q) {
     target = rowWork(q.kind) ? fieldPosition(q.plot, q.done / length, q.kind) : plotCenter(q.plot);
-    if (!rowWork(q.kind)) { target.x += who === 'robot' ? -22 : 22; target.y += 6; }
+    if (!rowWork(q.kind)) { target.x += who === 'robot2' ? 0 : who === 'robot' ? -22 : 22; target.y += 6; }
   }
   if (!q || w.job !== q) {
     w.job = null;
@@ -546,6 +549,7 @@ function tick(t, dt) {
   workerTick('farmer', t, dt);
   workerTick('buffalo', t, dt);
   if (robotReady()) workerTick('robot', t, dt);
+  if (robotReady('robot2')) workerTick('robot2', t, dt);
   yardTick(t, dt);
   buffaloTick(t, dt);
 }
@@ -631,8 +635,8 @@ function actorPose(name, row, phase, w, size, fallback) {
   g.restore();
 }
 function drawFieldHand(t, who) {
-  var w = W[who], robot = who === 'robot';
-  if (robot ? !robotReady() : t < D.help.awayUntil) return;
+  var w = W[who], robot = isRobot(who);
+  if (robot ? !robotReady(who) : t < D.help.awayUntil) return;
   var clip = w.moving ? (w.back ? 'back' : 'walk') : 'idle';
   var phase = w.moving ? w.distance / 31 : t / 2500;
   if (w.working && w.job) {
@@ -704,6 +708,7 @@ function tillProgress(r, progress) {
 function drawPaddy(p, r, t) {
   var work = W.farmer.job;
   if (!work || work.plot !== p.id || !rowWork(work.kind)) work = W.robot.job;
+  if (!work || work.plot !== p.id || !rowWork(work.kind)) work = W.robot2.job;
   var sow = work && work.plot === p.id && work.kind === 'plant';
   var cut = work && work.plot === p.id && work.kind === 'harvest';
   var crop = p.st === 'grow' || p.st === 'ripe';
@@ -1400,7 +1405,7 @@ var VIEWS = {
     });
     if (acts[0] !== 'plow' && robotReady()) {
       body += '<h4>เลือกผู้ช่วยลงแปลง</h4><div class="row">' +
-        ['farmer', 'robot'].map(function (who) {
+        ['farmer', 'robot', 'robot2'].filter(function (who) { return !isRobot(who) || robotReady(who); }).map(function (who) {
           var chosen = D.fieldHand === who;
           return btn('fieldHand', who, (chosen ? '✓ ' : '') + WORKER_NAME[who], chosen ? 'green' : '');
         }).join('') + '</div>';
@@ -1462,6 +1467,10 @@ var VIEWS = {
     if (D.fertCost > 1) body += '<p class="note warn">ปุ๋ยแพงช่วงนี้ — ใช้ปุ๋ยคอกจากเจ้าทุยแทนได้ (มี ' + D.inv.dung + ')</p>';
     body += '<h4>เครื่องมือ</h4><div class="cards">' + Object.keys(UPGRADES).map(function (k) {
       var u = UPGRADES[k], have = D.up[k], lock = D.lvl < u.lvl;
+      if (k === 'robot' && have) {
+        var action = have >= 2 ? '<span class="tag green">ครบ 2 ตัวแล้ว</span>' : btn('upg', k, 'ซื้อตัวที่ 2 · ' + baht(u.price), 'gold', lock || D.money < u.price);
+        return '<div class="card"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>มี ' + have + '/2 ตัว · แยกกันทำงานคนละแปลงได้</small>' + action + '</div>';
+      }
       var offer = k === 'robot' && !have ? (ROBOT_LAUNCH_PROMO ? ' · ของขวัญผู้เล่นใหม่ รับฟรีเมื่อถึงเลเวล ' + u.lvl : ' · ราคา ' + baht(u.price)) : '';
       return '<div class="card' + (have ? ' have' : lock ? ' off' : '') + '"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>' + u.desc + offer + '</small>' +
         (have ? '<span class="tag green">มีแล้ว</span>' : lock ? '<span class="tag">🔒 Lv' + u.lvl + '</span>' : btn('upg', k, baht(u.price), 'gold', D.money < u.price)) + '</div>';
@@ -1475,10 +1484,11 @@ var VIEWS = {
     D.seen.news = D.news.length ? D.news[0].text : '';
     return { title: '📰 ข่าวหมู่บ้าน', body: D.news.length ? D.news.map(function (n) { return '<p class="news">' + n.icon + ' <small>วันที่ ' + (n.day + 1) + '</small> ' + n.text + '</p>'; }).join('') : '<p class="note">ยังไม่มีข่าว ข่าวใหม่มาทุกเช้า (ทุก 5 นาที)</p>' };
   },
-  robot: function () {
-    if (!robotReady()) return null;
-    return { title: '🤖 เจ้าหัวมัน', body: '<div class="talk"><img class="face" src="assets/robot_front.webp" alt=""><p>ผมดำนา ให้น้ำ ใส่ปุ๋ย ถอนหญ้า และเกี่ยวข้าวได้ครับ</p></div>' +
-      btn('useRobot', '', 'เลือกเจ้าหัวมัน แล้วแตะแปลงนา', 'green big') + queueHtml(now(), 'robot') };
+  robot: function (who) {
+    who = who || 'robot';
+    if (!isRobot(who) || !robotReady(who)) return null;
+    return { title: '🤖 ' + WORKER_NAME[who], body: '<div class="talk"><img class="face" src="assets/robot_front.webp" alt=""><p>ผมดำนา ให้น้ำ ใส่ปุ๋ย ถอนหญ้า และเกี่ยวข้าวได้ครับ</p></div>' +
+      btn('useRobot', who, 'เลือก' + WORKER_NAME[who] + ' แล้วแตะแปลงนา', 'green big') + queueHtml(now(), who) };
   },
   tui: function () {
     return { title: '🐃 เจ้าทุย', body: '<p>อารมณ์ ' + (D.tui.happy > 80 ? '😊 มีความสุขมาก' : D.tui.happy > 50 ? '🙂 ปกติ' : '😐 เหงา') + '</p>' + bar(D.tui.happy, '#ff8aa0') +
@@ -1487,7 +1497,7 @@ var VIEWS = {
 };
 function queueHtml(t, only) {
   var out = '';
-  ['buffalo', 'farmer', 'robot'].forEach(function (who) {
+  ['buffalo', 'farmer', 'robot', 'robot2'].forEach(function (who) {
     if (only && only !== who) return;
     var q = D.tasks[who]; if (!q.length) return;
     out += '<p class="note"><b>' + WORKER_NAME[who] + '</b>: ' + q.map(function (x, k) {
@@ -1500,8 +1510,8 @@ function queueHtml(t, only) {
 }
 
 var ACT = {
-  fieldHand: function (who) { if (who === 'farmer' || (who === 'robot' && robotReady())) D.fieldHand = who; },
-  useRobot: function () { if (!robotReady()) return; D.fieldHand = 'robot'; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
+  fieldHand: function (who) { if (who === 'farmer' || (isRobot(who) && robotReady(who))) D.fieldHand = who; },
+  useRobot: function (who) { who = who || 'robot'; if (!isRobot(who) || !robotReady(who)) return; D.fieldHand = who; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
   close: function () { closeSheet(); if (pendingLevel) { var p = pendingLevel; pendingLevel = null; openSheet('level', p); } },
   start: function () { D.intro = true; save(); closeSheet(); },
   job: function (a) { var s = a.split(':'), why = order(s[0], +s[1], D.fieldHand); if (why) toast(why, 'red'); else { toast('สั่งงาน: ' + JOB[s[0]].name, 'green'); save(); } },
@@ -1540,9 +1550,10 @@ function hitTest(x, y) {
   // When workers cross, hit-test the one drawn in front first.
   for (var k = drawOrder.length - 1; k >= 0; k--) {
     var who = drawOrder[k], w = W[who];
-    if ((who === 'farmer' && t < D.help.awayUntil) || (who === 'robot' && !robotReady())) continue;
-    var half = who === 'buffalo' ? 34 : who === 'robot' ? 21 : 16;
+    if ((who === 'farmer' && t < D.help.awayUntil) || (isRobot(who) && !robotReady(who))) continue;
+    var half = who === 'buffalo' ? 34 : isRobot(who) ? 21 : 16;
     if (Math.abs(x - w.x) < half && y > w.y - 58 && y < w.y + 6) {
+      if (isRobot(who)) return { k: 'robot', i: who };
       return { k: who === 'buffalo' ? 'tui' : who };
     }
   }
@@ -1566,7 +1577,7 @@ function onTap(px, py) {
   }
   if (h.k === 'farmer') { floatText(W.farmer.x, W.farmer.y - 62, 'ว่าไงหลาน!', '#fff'); return; }
   if (h.k === 'plot') openSheet('plot', h.i);
-  else openSheet(h.k);
+  else openSheet(h.k, h.i);
 }
 
 function frame(ts) {
@@ -1587,11 +1598,11 @@ function frame(ts) {
 function boot() {
   D = loadSave();
   if (grantRobotReward()) addNews('ของขวัญเลเวล 3! เจ้าหัวมันมาช่วยลงแปลงแล้ว', '🎁');
-  if (!robotReady()) {
-    D.fieldHand = 'farmer';
-    // Before 0.1.4 everyone could queue robot jobs. Release their reserved supplies once.
-    while (D.tasks.robot.length) cancelTask('robot', D.tasks.robot.length - 1);
-  }
+  ['robot', 'robot2'].forEach(function (who) {
+    if (robotReady(who)) return;
+    if (D.fieldHand === who) D.fieldHand = 'farmer';
+    while (D.tasks[who].length) cancelTask(who, D.tasks[who].length - 1);
+  });
   var t = now();
   if (!D.market) { D.day = dayIndex(t) - 1; ensureMarket(t); addNews('ยินดีต้อนรับสู่หมู่บ้าน! ราคาข้าวที่โรงสีเปลี่ยนทุกวัน ดูข่าวก่อนขายนะ', '🌾'); }
   Object.keys(W).forEach(function (k) { W[k].x = L.home[k].x; W[k].y = L.home[k].y; });

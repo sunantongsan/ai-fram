@@ -138,7 +138,7 @@ var VIEWS = {
     });
     if (acts[0] !== 'plow' && robotReady()) {
       body += '<h4>เลือกผู้ช่วยลงแปลง</h4><div class="row">' +
-        ['farmer', 'robot'].map(function (who) {
+        ['farmer', 'robot', 'robot2'].filter(function (who) { return !isRobot(who) || robotReady(who); }).map(function (who) {
           var chosen = D.fieldHand === who;
           return btn('fieldHand', who, (chosen ? '✓ ' : '') + WORKER_NAME[who], chosen ? 'green' : '');
         }).join('') + '</div>';
@@ -200,6 +200,10 @@ var VIEWS = {
     if (D.fertCost > 1) body += '<p class="note warn">ปุ๋ยแพงช่วงนี้ — ใช้ปุ๋ยคอกจากเจ้าทุยแทนได้ (มี ' + D.inv.dung + ')</p>';
     body += '<h4>เครื่องมือ</h4><div class="cards">' + Object.keys(UPGRADES).map(function (k) {
       var u = UPGRADES[k], have = D.up[k], lock = D.lvl < u.lvl;
+      if (k === 'robot' && have) {
+        var action = have >= 2 ? '<span class="tag green">ครบ 2 ตัวแล้ว</span>' : btn('upg', k, 'ซื้อตัวที่ 2 · ' + baht(u.price), 'gold', lock || D.money < u.price);
+        return '<div class="card"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>มี ' + have + '/2 ตัว · แยกกันทำงานคนละแปลงได้</small>' + action + '</div>';
+      }
       var offer = k === 'robot' && !have ? (ROBOT_LAUNCH_PROMO ? ' · ของขวัญผู้เล่นใหม่ รับฟรีเมื่อถึงเลเวล ' + u.lvl : ' · ราคา ' + baht(u.price)) : '';
       return '<div class="card' + (have ? ' have' : lock ? ' off' : '') + '"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>' + u.desc + offer + '</small>' +
         (have ? '<span class="tag green">มีแล้ว</span>' : lock ? '<span class="tag">🔒 Lv' + u.lvl + '</span>' : btn('upg', k, baht(u.price), 'gold', D.money < u.price)) + '</div>';
@@ -213,10 +217,11 @@ var VIEWS = {
     D.seen.news = D.news.length ? D.news[0].text : '';
     return { title: '📰 ข่าวหมู่บ้าน', body: D.news.length ? D.news.map(function (n) { return '<p class="news">' + n.icon + ' <small>วันที่ ' + (n.day + 1) + '</small> ' + n.text + '</p>'; }).join('') : '<p class="note">ยังไม่มีข่าว ข่าวใหม่มาทุกเช้า (ทุก 5 นาที)</p>' };
   },
-  robot: function () {
-    if (!robotReady()) return null;
-    return { title: '🤖 เจ้าหัวมัน', body: '<div class="talk"><img class="face" src="assets/robot_front.webp" alt=""><p>ผมดำนา ให้น้ำ ใส่ปุ๋ย ถอนหญ้า และเกี่ยวข้าวได้ครับ</p></div>' +
-      btn('useRobot', '', 'เลือกเจ้าหัวมัน แล้วแตะแปลงนา', 'green big') + queueHtml(now(), 'robot') };
+  robot: function (who) {
+    who = who || 'robot';
+    if (!isRobot(who) || !robotReady(who)) return null;
+    return { title: '🤖 ' + WORKER_NAME[who], body: '<div class="talk"><img class="face" src="assets/robot_front.webp" alt=""><p>ผมดำนา ให้น้ำ ใส่ปุ๋ย ถอนหญ้า และเกี่ยวข้าวได้ครับ</p></div>' +
+      btn('useRobot', who, 'เลือก' + WORKER_NAME[who] + ' แล้วแตะแปลงนา', 'green big') + queueHtml(now(), who) };
   },
   tui: function () {
     return { title: '🐃 เจ้าทุย', body: '<p>อารมณ์ ' + (D.tui.happy > 80 ? '😊 มีความสุขมาก' : D.tui.happy > 50 ? '🙂 ปกติ' : '😐 เหงา') + '</p>' + bar(D.tui.happy, '#ff8aa0') +
@@ -225,7 +230,7 @@ var VIEWS = {
 };
 function queueHtml(t, only) {
   var out = '';
-  ['buffalo', 'farmer', 'robot'].forEach(function (who) {
+  ['buffalo', 'farmer', 'robot', 'robot2'].forEach(function (who) {
     if (only && only !== who) return;
     var q = D.tasks[who]; if (!q.length) return;
     out += '<p class="note"><b>' + WORKER_NAME[who] + '</b>: ' + q.map(function (x, k) {
@@ -238,8 +243,8 @@ function queueHtml(t, only) {
 }
 
 var ACT = {
-  fieldHand: function (who) { if (who === 'farmer' || (who === 'robot' && robotReady())) D.fieldHand = who; },
-  useRobot: function () { if (!robotReady()) return; D.fieldHand = 'robot'; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
+  fieldHand: function (who) { if (who === 'farmer' || (isRobot(who) && robotReady(who))) D.fieldHand = who; },
+  useRobot: function (who) { who = who || 'robot'; if (!isRobot(who) || !robotReady(who)) return; D.fieldHand = who; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
   close: function () { closeSheet(); if (pendingLevel) { var p = pendingLevel; pendingLevel = null; openSheet('level', p); } },
   start: function () { D.intro = true; save(); closeSheet(); },
   job: function (a) { var s = a.split(':'), why = order(s[0], +s[1], D.fieldHand); if (why) toast(why, 'red'); else { toast('สั่งงาน: ' + JOB[s[0]].name, 'green'); save(); } },

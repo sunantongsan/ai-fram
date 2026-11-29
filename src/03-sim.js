@@ -4,7 +4,7 @@
 // World layout (logical units, 400 x 760). Shared with the renderer.
 var L = {
   house: { x: 72, y: 150 }, yard: { x: 200, y: 162, w: 112, h: 58 }, barn: { x: 336, y: 148 },
-  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 } },
+  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 }, robot2: { x: 317, y: 224 } },
   plot: function (i) { var c = i % 2, r = (i / 2) | 0; return { x: 22 + c * 182, y: 250 + r * 122, w: 174, h: 110 }; },
   wallow: { x: 46, y: 213 },   // the mud wallow (ปลัก) beside the house
   mill: { x: 92, y: 668 }, coop: { x: 310, y: 668 }, road: 612,
@@ -22,7 +22,7 @@ var JOB = {
 };
 
 // Live (non-saved) worker positions for walking.
-var WORKER_NAME = { farmer: 'ลุงมี', buffalo: 'เจ้าทุย', robot: 'เจ้าหัวมัน' };
+var WORKER_NAME = { farmer: 'ลุงมี', buffalo: 'เจ้าทุย', robot: 'เจ้าหัวมัน 1', robot2: 'เจ้าหัวมัน 2' };
 var W = {};
 Object.keys(L.home).forEach(function (who) {
   W[who] = { x: L.home[who].x, y: L.home[who].y, face: 1, moving: false, working: false };
@@ -65,8 +65,8 @@ function order(kind, plotId, fieldHand) {
   var p = D.plots[plotId], why = canDo(kind, p);
   if (why) return why;
   var who = JOB[kind].who;
-  if (who === 'farmer' && fieldHand === 'robot') who = 'robot';
-  if (who === 'robot' && !robotReady()) return 'ยังไม่ได้ปลดล็อกเจ้าหัวมัน';
+  if (who === 'farmer' && isRobot(fieldHand)) who = fieldHand;
+  if (isRobot(who) && !robotReady(who)) return 'ยังไม่ได้ปลดล็อกเจ้าหัวมัน';
   var q = D.tasks[who];
   if (q.length >= 4) return WORKER_NAME[who] + 'มีงานเต็มคิวแล้ว (4 งาน)';
   if (kind === 'plant') D.inv.seed--;                     // reserve materials when ordering
@@ -149,7 +149,7 @@ function workerTick(who, t, dt) {
   }
   if (q) {
     target = rowWork(q.kind) ? fieldPosition(q.plot, q.done / length, q.kind) : plotCenter(q.plot);
-    if (!rowWork(q.kind)) { target.x += who === 'robot' ? -22 : 22; target.y += 6; }
+    if (!rowWork(q.kind)) { target.x += who === 'robot2' ? 0 : who === 'robot' ? -22 : 22; target.y += 6; }
   }
   if (!q || w.job !== q) {
     w.job = null;
@@ -257,6 +257,7 @@ function tick(t, dt) {
   workerTick('farmer', t, dt);
   workerTick('buffalo', t, dt);
   if (robotReady()) workerTick('robot', t, dt);
+  if (robotReady('robot2')) workerTick('robot2', t, dt);
   yardTick(t, dt);
   buffaloTick(t, dt);
 }
