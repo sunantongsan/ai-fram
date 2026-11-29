@@ -20,7 +20,7 @@ function build(output=path.join(root,'patch-dist')){
  fs.rmSync(output,{recursive:true,force:true});fs.mkdirSync(path.join(output,'objects'),{recursive:true});
  for(const f of files){const bytes=content(f.path);fs.writeFileSync(path.join(output,'objects',f.sha256),bytes);let o=0;for(const c of f.chunks||[]){fs.writeFileSync(path.join(output,'objects',c.sha256),bytes.subarray(o,o+c.size));o+=c.size;}}
  // Each released Android app checks a manifest keyed by its own versionCode.
- for(const version of [config.nativeVersion].filter((v,i,all)=>all.indexOf(v)===i)){
+ for(const version of [1, config.nativeVersion]){
   const compatible={...manifest,nativeVersion:version};
   delete compatible.id;compatible.id=hash(Buffer.from(JSON.stringify(compatible)));
   const dir=path.join(output,'patches',config.channel,'native-'+version);
