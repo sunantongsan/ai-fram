@@ -14,6 +14,7 @@ var YARD_CAP = 1500;              // drying yard (ลานตาก) capacity, 
 var DRY_STEP_MS = 15000;          // drying yard: -1% moisture every 15 s
 var DRY_MIN = 14;
 var MILL_BASE = 10;               // ฿ per kg paddy at 15% moisture
+var SALE_VIDEO = { multiplier: 3, maxKg: 1350 };
 var COOP_PRICE = 9.6;             // co-op guaranteed price
 var SEASON = [1.05, 1.08, 1.1, 1.08, 1.04, 1.0, 0.98, 0.96, 0.92, 0.88, 0.9, 0.98];
 var SEASON_NAME = ['ต้นฝน', 'ต้นฝน', 'ข้าวขาดตลาด', 'ข้าวขาดตลาด', 'กลางฤดู', 'กลางฤดู', 'ข้าวตั้งท้อง', 'ข้าวตั้งท้อง', 'หน้าเกี่ยว', 'หน้าเกี่ยว', 'หน้าเกี่ยว', 'ปลายปี'];
@@ -27,13 +28,13 @@ var LAND_EXPANSION = {
 };
 function plotRai(p) { return p.rai || 1; }
 var MACHINES = {
-  tiller: { name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6, price: 25000, speed: 2, desc: 'ไถเร็ว 2 เท่าของเวลาไถมาตรฐาน' },
-  tractor: { name: 'รถไถใหญ่', lvl: 10, price: 65000, speed: 3, desc: 'ไถเร็ว 3 เท่าของเวลาไถมาตรฐาน' },
-  thresher: { name: 'เครื่องนวดข้าว', icon: '🌾', lvl: 7, price: 35000, desc: 'แยกเมล็ดข้าวจากรวงหลังเกี่ยว' },
-  planter: { name: 'หุ่นดำนา', icon: '🤖', lvl: 10, price: 80000, desc: 'ลงกล้าข้าวเป็นแถว' },
-  drone: { name: 'โดรนเกษตร', icon: '🛸', lvl: 12, price: 95000, desc: 'พ่นบำรุงข้าวจากอากาศ' },
-  dryer: { name: 'เครื่องอบข้าว', icon: '♨️', lvl: 12, price: 100000, desc: 'ลดความชื้นของข้าวหลังเกี่ยว' },
-  harvester: { name: 'รถเกี่ยวข้าว', icon: '🌾', lvl: 12, price: 120000, desc: 'เก็บเกี่ยวข้าวแปลงใหญ่' }
+  tiller: { name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6, price: 450000, speed: 2, desc: 'ไถเร็ว 2 เท่าของเวลาไถมาตรฐาน' },
+  tractor: { name: 'รถไถใหญ่', lvl: 10, price: 1800000, speed: 3, desc: 'ไถเร็ว 3 เท่าของเวลาไถมาตรฐาน' },
+  thresher: { name: 'เครื่องนวดข้าว', icon: '🌾', lvl: 7, price: 700000, desc: 'แยกเมล็ดข้าวจากรวงหลังเกี่ยว' },
+  planter: { name: 'หุ่นดำนา', icon: '🤖', lvl: 10, price: 2200000, desc: 'ลงกล้าข้าวเป็นแถว' },
+  drone: { name: 'โดรนเกษตร', icon: '🛸', lvl: 12, price: 2600000, desc: 'พ่นบำรุงข้าวจากอากาศ' },
+  dryer: { name: 'เครื่องอบข้าว', icon: '♨️', lvl: 12, price: 2800000, desc: 'ลดความชื้นของข้าวหลังเกี่ยว' },
+  harvester: { name: 'รถเกี่ยวข้าว', icon: '🌾', lvl: 12, price: 3200000, desc: 'เก็บเกี่ยวข้าวแปลงใหญ่' }
 };
 // Items. price = normal shop price; coop members pay 20% less at the co-op.
 var ITEMS = {

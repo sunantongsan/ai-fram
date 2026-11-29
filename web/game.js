@@ -16,6 +16,7 @@ var YARD_CAP = 1500;              // drying yard (ลานตาก) capacity, 
 var DRY_STEP_MS = 15000;          // drying yard: -1% moisture every 15 s
 var DRY_MIN = 14;
 var MILL_BASE = 10;               // ฿ per kg paddy at 15% moisture
+var SALE_VIDEO = { multiplier: 3, maxKg: 1350 };
 var COOP_PRICE = 9.6;             // co-op guaranteed price
 var SEASON = [1.05, 1.08, 1.1, 1.08, 1.04, 1.0, 0.98, 0.96, 0.92, 0.88, 0.9, 0.98];
 var SEASON_NAME = ['ต้นฝน', 'ต้นฝน', 'ข้าวขาดตลาด', 'ข้าวขาดตลาด', 'กลางฤดู', 'กลางฤดู', 'ข้าวตั้งท้อง', 'ข้าวตั้งท้อง', 'หน้าเกี่ยว', 'หน้าเกี่ยว', 'หน้าเกี่ยว', 'ปลายปี'];
@@ -29,13 +30,13 @@ var LAND_EXPANSION = {
 };
 function plotRai(p) { return p.rai || 1; }
 var MACHINES = {
-  tiller: { name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6, price: 25000, speed: 2, desc: 'ไถเร็ว 2 เท่าของเวลาไถมาตรฐาน' },
-  tractor: { name: 'รถไถใหญ่', lvl: 10, price: 65000, speed: 3, desc: 'ไถเร็ว 3 เท่าของเวลาไถมาตรฐาน' },
-  thresher: { name: 'เครื่องนวดข้าว', icon: '🌾', lvl: 7, price: 35000, desc: 'แยกเมล็ดข้าวจากรวงหลังเกี่ยว' },
-  planter: { name: 'หุ่นดำนา', icon: '🤖', lvl: 10, price: 80000, desc: 'ลงกล้าข้าวเป็นแถว' },
-  drone: { name: 'โดรนเกษตร', icon: '🛸', lvl: 12, price: 95000, desc: 'พ่นบำรุงข้าวจากอากาศ' },
-  dryer: { name: 'เครื่องอบข้าว', icon: '♨️', lvl: 12, price: 100000, desc: 'ลดความชื้นของข้าวหลังเกี่ยว' },
-  harvester: { name: 'รถเกี่ยวข้าว', icon: '🌾', lvl: 12, price: 120000, desc: 'เก็บเกี่ยวข้าวแปลงใหญ่' }
+  tiller: { name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6, price: 450000, speed: 2, desc: 'ไถเร็ว 2 เท่าของเวลาไถมาตรฐาน' },
+  tractor: { name: 'รถไถใหญ่', lvl: 10, price: 1800000, speed: 3, desc: 'ไถเร็ว 3 เท่าของเวลาไถมาตรฐาน' },
+  thresher: { name: 'เครื่องนวดข้าว', icon: '🌾', lvl: 7, price: 700000, desc: 'แยกเมล็ดข้าวจากรวงหลังเกี่ยว' },
+  planter: { name: 'หุ่นดำนา', icon: '🤖', lvl: 10, price: 2200000, desc: 'ลงกล้าข้าวเป็นแถว' },
+  drone: { name: 'โดรนเกษตร', icon: '🛸', lvl: 12, price: 2600000, desc: 'พ่นบำรุงข้าวจากอากาศ' },
+  dryer: { name: 'เครื่องอบข้าว', icon: '♨️', lvl: 12, price: 2800000, desc: 'ลดความชื้นของข้าวหลังเกี่ยว' },
+  harvester: { name: 'รถเกี่ยวข้าว', icon: '🌾', lvl: 12, price: 3200000, desc: 'เก็บเกี่ยวข้าวแปลงใหญ่' }
 };
 // Items. price = normal shop price; coop members pay 20% less at the co-op.
 var ITEMS = {
@@ -306,12 +307,13 @@ function millQueueMs() { return harvestSeason() ? 120000 : 45000; }
 function millQuote(kg) { return kg * millPrice() * moistFactor(D.barn.moist); }
 
 // Selling at the mill: the cart joins the queue in front of the mill, paid when it reaches the scale.
-function sellMill(kg, t) {
+function sellMill(kg, t, videoOffer) {
   kg = Math.min(kg, D.barn.kg);
+  if (videoOffer) kg = Math.min(Math.floor(kg), videoOffer.kg, SALE_VIDEO.maxKg);
   if (kg < 1 || D.mill.queue) return false;
-  var value = millQuote(kg);
+  var value = videoOffer ? videoSaleValue(kg, videoOffer.unitPrice) : millQuote(kg);
   D.barn.kg -= kg; if (D.barn.kg < 0.5) { D.barn.kg = 0; D.barn.moist = 0; }
-  D.mill.queue = { kg: kg, value: value, moist: D.barn.moist, at: t + millQueueMs(), from: t };
+  D.mill.queue = { kg: kg, value: value, video: !!videoOffer, moist: D.barn.moist, at: t + millQueueMs(), from: t };
   return true;
 }
 function finishMill(skipped) {
@@ -326,16 +328,29 @@ function finishMill(skipped) {
 
 // Selling to the co-op: stable price, money arrives the next day.
 function coopQuote(kg) { return kg * COOP_PRICE * moistFactor(D.barn.moist); }
-function sellCoop(kg, t) {
+function sellCoop(kg, t, videoOffer) {
   kg = Math.min(kg, D.barn.kg);
+  if (videoOffer) kg = Math.min(Math.floor(kg), videoOffer.kg, SALE_VIDEO.maxKg);
   if (kg < 1 || D.lvl < 2) return false;
-  var value = coopQuote(kg);
+  var value = videoOffer ? kg * videoOffer.unitPrice : coopQuote(kg);
   D.barn.kg -= kg; if (D.barn.kg < 0.5) { D.barn.kg = 0; D.barn.moist = 0; }
-  D.coop.pending.push({ amt: Math.round(value), at: t + DAY_MS });
+  D.coop.pending.push({ amt: videoOffer ? videoSaleValue(kg, videoOffer.unitPrice) : Math.round(value), video: !!videoOffer, at: t + DAY_MS });
   D.coop.sales += value; D.coop.yearSales += value; D.stats.sold += kg;
   gainXp(Math.round(kg / 50));
   return true;
 }
+
+// Freeze the price and maximum quantity shown at the start of a rewarded sale.
+function videoSaleOffer(market) {
+  if (market !== 'mill' && market !== 'coop') return null;
+  if (market === 'mill' && D.mill.queue) return null;
+  if (market === 'coop' && !coopOpen()) return null;
+  var kg = Math.min(SALE_VIDEO.maxKg, Math.floor(D.barn.kg));
+  if (kg < 1) return null;
+  var unitPrice = market === 'mill' ? millQuote(1) : coopQuote(1);
+  return { market: market, kg: kg, unitPrice: unitPrice };
+}
+function videoSaleValue(kg, unitPrice) { return Math.round(kg * unitPrice) * SALE_VIDEO.multiplier; }
 
 // Co-op loans: approval needs a video (the caller shows the rewarded ad first).
 function loanLimit() { return 3000 + 2000 * Math.max(0, D.lvl - 2); }
@@ -1567,20 +1582,22 @@ function acknowledgeLevel() {
 // ---- rewarded ads ----
 // Android: the app's FarmAds bridge shows an AdMob rewarded video. Browser builds simulate one.
 function watchAd(onEarned) {
+  if (window.farmAdResult) return;
   var ads = window.FarmAds;
+  function finish(status) {
+    if (window.farmAdResult !== finish) return;
+    window.farmAdResult = null;
+    if (status === 'earned') { onEarned(); save(); refreshSheet(true); }
+    else if (status === 'closed') toast('ต้องดูวิดีโอจนจบจึงจะได้รางวัล', 'red');
+    else toast('ยังไม่มีวิดีโอตอนนี้ ลองใหม่อีกครั้งนะ', 'red');
+  }
+  window.farmAdResult = finish;
   if (ads && ads.showRewarded) {
-    if (window.farmAdResult) return;
-    window.farmAdResult = function (status) {
-      window.farmAdResult = null;
-      if (status === 'earned') { onEarned(); save(); refreshSheet(true); }
-      else if (status === 'closed') toast('ต้องดูวิดีโอจนจบจึงจะได้รางวัล', 'red');
-      else toast('ยังไม่มีวิดีโอตอนนี้ ลองใหม่อีกครั้งนะ', 'red');
-    };
-    ads.showRewarded();
+    try { ads.showRewarded(); } catch (e) { finish('unavailable'); }
     return;
   }
   var o = $('adsim'); o.hidden = false;
-  setTimeout(function () { o.hidden = true; onEarned(); save(); refreshSheet(true); }, TEST ? 10 : 1400);
+  setTimeout(function () { o.hidden = true; finish('earned'); }, TEST ? 10 : 1400);
 }
 
 // ---- top bar ----
@@ -1666,6 +1683,16 @@ function expansionCard(p) {
   return '<div class="box">' + detail + btn('expand', p.id + ':' + next, 'ขยาย · ' + baht(offer.price), 'gold', !!reason) +
     (reason ? '<p class="note">' + reason + '</p>' : '') + '</div>';
 }
+function hasSaleVideo() { return !!(window.FarmAds && window.FarmAds.showRewarded); }
+function videoSaleButton(market) {
+  var offer = videoSaleOffer(market);
+  if (!offer) return '';
+  var base = Math.round(offer.kg * offer.unitPrice);
+  return '<div class="box">' + btn('videoSale', market, '▶ ดูวิดีโอ ขายข้าวรับเงิน ×' + SALE_VIDEO.multiplier +
+    '<small>' + fmt(offer.kg) + ' กก. · ' + baht(base) + ' → ' + baht(videoSaleValue(offer.kg, offer.unitPrice)) + '</small>', 'gold big', !hasSaleVideo()) +
+    '<p class="note">ต่อวิดีโอ 1 ครั้ง สูงสุด ' + fmt(SALE_VIDEO.maxKg) + ' กก. · ' +
+    (hasSaleVideo() ? '' : 'ดูได้ในแอป Android · ') + (market === 'mill' ? 'รับเงินเมื่อถึงคิวโรงสี' : 'รับเงินวันถัดไปในเกม') + '</p></div>';
+}
 function machineShelf() {
   var busy = D.tasks.buffalo.length > 0;
   var live = '', planned = '';
@@ -1683,7 +1710,7 @@ function machineShelf() {
       (m.speed ? price : 'เป้าหมาย ' + price) + '</small>' + action + '</div>';
     if (m.speed) live += card; else planned += card;
   });
-  var team = '<p>ผู้ไถตอนนี้ · <b>' + workerName('buffalo') + '</b></p>';
+  var team = '<p class="note">เก็บเงินซื้อรถไถได้เร็วขึ้นด้วยการขายข้าวแบบดูวิดีโอ ×' + SALE_VIDEO.multiplier + ' ที่โรงสีหรือสหกรณ์</p><p>ผู้ไถตอนนี้ · <b>' + workerName('buffalo') + '</b></p>';
   if (activeMachine()) team += btn('plower', 'buffalo', 'ใช้เจ้าทุยไถนา', '', busy);
   if (busy && (D.up.tiller || D.up.tractor)) team += '<p class="note">สลับผู้ไถได้เมื่อคิวไถว่าง</p>';
   return '<h4>รถไถประจำฟาร์ม</h4>' + team + '<div class="cards">' + live + '</div>' +
@@ -1780,10 +1807,11 @@ var VIEWS = {
     body += '<p class="note">พรุ่งนี้: ' + (D.market.peek ? '<b>฿' + D.market.tomorrow.toFixed(2) + '</b>' : '??? ') + ' · ความสัมพันธ์เถ้าแก่ +' + Math.min(5, D.mill.rel * 0.05).toFixed(1) + '% · ' + (harvestSeason() ? 'หน้าเกี่ยว คิวยาว!' : 'คิวปกติ') + '</p>';
     if (!D.market.peek) body += '<div class="row">' + btn('adPeek', '', '▶️ ดูวิดีโอ แอบดูราคาพรุ่งนี้', 'gold') + '</div>';
     if (q) {
-      body += '<div class="box"><b>🛒 เกวียนรอคิวหน้าโรงสี</b><p>' + fmt(q.kg) + ' กก. → ' + baht(q.value) + '</p>' + bar((1 - (q.at - t) / (q.at - q.from)) * 100, '#ffb428') + '<p class="note">อีก ' + secs(q.at - t) + '</p>' + btn('adSkip', '', '▶️ ดูวิดีโอ แซงคิว', 'gold') + '</div>';
+      body += '<div class="box"><b>🛒 เกวียนรอคิวหน้าโรงสี</b><p>' + fmt(q.kg) + ' กก. → ' + baht(q.value) + (q.video ? ' (รวมโบนัส ×' + SALE_VIDEO.multiplier + ')' : '') + '</p>' + bar((1 - (q.at - t) / (q.at - q.from)) * 100, '#ffb428') + '<p class="note">อีก ' + secs(q.at - t) + '</p>' + btn('adSkip', '', '▶️ ดูวิดีโอ แซงคิว', 'gold') + '</div>';
     } else if (kg >= 1) {
       body += '<p>ข้าวในยุ้ง ' + fmt(kg) + ' กก. ความชื้น ' + Math.round(D.barn.moist) + '% ' + (D.barn.moist > 15 ? '<span class="tag red">หัก ' + Math.round((1 - moistFactor(D.barn.moist)) * 100) + '%</span>' : '<span class="tag green">ไม่โดนหัก</span>') + '</p>';
       body += '<div class="row">' + [0.25, 0.5, 1].map(function (f) { var k = Math.floor(kg * f); return btn('sellMill', f, 'ขาย ' + (f === 1 ? 'ทั้งหมด' : f * 100 + '%') + '<small>' + fmt(k) + ' กก. ≈ ' + baht(millQuote(k)) + '</small>', 'green', k < 1); }).join('') + '</div>';
+      body += videoSaleButton('mill');
       body += '<p class="note">รอคิว ~' + secs(millQueueMs()) + ' แล้วรับเงินสดทันที</p>';
     } else body += '<p class="note">ยังไม่มีข้าวในยุ้ง เกี่ยวข้าวก่อนนะ</p>';
     if (D.coop.loan && D.day > D.coop.loan.dueDay) body += '<p class="note warn">⚠️ หนี้สหกรณ์เลยกำหนด เงินขายข้าวจะถูกหัก 50%</p>';
@@ -1794,7 +1822,8 @@ var VIEWS = {
     var kg = D.barn.kg, L2 = D.coop.loan;
     var body = '<p>ราคาประกัน <b class="big">฿' + COOP_PRICE.toFixed(2) + '</b> /กก. <span class="note">(ได้เงินพรุ่งนี้)</span></p>';
     if (kg >= 1) body += '<div class="row">' + [0.5, 1].map(function (f) { var k = Math.floor(kg * f); return btn('sellCoop', f, 'ขาย ' + (f === 1 ? 'ทั้งหมด' : '50%') + '<small>' + fmt(k) + ' กก. ≈ ' + baht(coopQuote(k)) + '</small>', 'green', k < 1); }).join('') + '</div>';
-    if (D.coop.pending.length) body += '<p class="note">รอโอน: ' + D.coop.pending.map(function (p) { return baht(p.amt) + ' (อีก ' + secs(p.at - t) + ')'; }).join(', ') + '</p>';
+    body += videoSaleButton('coop');
+    if (D.coop.pending.length) body += '<p class="note">รอโอน: ' + D.coop.pending.map(function (p) { return baht(p.amt) + (p.video ? ' รวมโบนัส ×' + SALE_VIDEO.multiplier : '') + ' (อีก ' + secs(p.at - t) + ')'; }).join(', ') + '</p>';
     body += '<div class="box"><b>💳 เงินกู้สหกรณ์</b>';
     if (L2) {
       var late = D.day > L2.dueDay;
@@ -1917,6 +1946,16 @@ var ACT = {
   help: function () { if (callNeighbours(now())) toast('เพื่อนบ้านมาลงแขก งานเร็ว x3!', 'green'); },
   toYard: function () { var k = toYard(); if (k) toast('ย้ายข้าว ' + fmt(k) + ' กก. ไปตาก', 'green'); },
   toBarn: function () { var k = toBarn(); if (k) { D.seen.lessonDried = true; toast('เก็บข้าว ' + fmt(k) + ' กก. เข้ายุ้ง', 'green'); } },
+  videoSale: function (market) {
+    if (!hasSaleVideo()) return;
+    var offer = videoSaleOffer(market);
+    if (!offer) return;
+    watchAd(function () {
+      var sold = market === 'mill' ? sellMill(offer.kg, now(), offer) : sellCoop(offer.kg, now(), offer);
+      if (sold) toast('ขายข้าวพร้อมโบนัส ×' + SALE_VIDEO.multiplier + (market === 'mill' ? ' รับเงินเมื่อถึงคิวโรงสี' : ' รับเงินวันถัดไป'), 'gold');
+      else toast('ส่งข้าวล็อตนี้ไม่ได้ ตรวจข้าวในยุ้งและคิวขายอีกครั้ง', 'red');
+    });
+  },
   sellMill: function (f) { if (sellMill(Math.floor(D.barn.kg * +f), now())) toast('เกวียนออกไปต่อคิวโรงสีแล้ว', 'green'); else toast('มีเกวียนรอคิวอยู่แล้ว', 'red'); },
   sellCoop: function (f) { if (sellCoop(Math.floor(D.barn.kg * +f), now())) toast('ขายสหกรณ์แล้ว ได้เงินพรุ่งนี้', 'green'); },
   repay: function () { var p = repayLoan(D.money); if (p) toast('จ่ายหนี้ ' + baht(p), 'green'); },

@@ -166,12 +166,13 @@ function millQueueMs() { return harvestSeason() ? 120000 : 45000; }
 function millQuote(kg) { return kg * millPrice() * moistFactor(D.barn.moist); }
 
 // Selling at the mill: the cart joins the queue in front of the mill, paid when it reaches the scale.
-function sellMill(kg, t) {
+function sellMill(kg, t, videoOffer) {
   kg = Math.min(kg, D.barn.kg);
+  if (videoOffer) kg = Math.min(Math.floor(kg), videoOffer.kg, SALE_VIDEO.maxKg);
   if (kg < 1 || D.mill.queue) return false;
-  var value = millQuote(kg);
+  var value = videoOffer ? videoSaleValue(kg, videoOffer.unitPrice) : millQuote(kg);
   D.barn.kg -= kg; if (D.barn.kg < 0.5) { D.barn.kg = 0; D.barn.moist = 0; }
-  D.mill.queue = { kg: kg, value: value, moist: D.barn.moist, at: t + millQueueMs(), from: t };
+  D.mill.queue = { kg: kg, value: value, video: !!videoOffer, moist: D.barn.moist, at: t + millQueueMs(), from: t };
   return true;
 }
 function finishMill(skipped) {
@@ -186,16 +187,29 @@ function finishMill(skipped) {
 
 // Selling to the co-op: stable price, money arrives the next day.
 function coopQuote(kg) { return kg * COOP_PRICE * moistFactor(D.barn.moist); }
-function sellCoop(kg, t) {
+function sellCoop(kg, t, videoOffer) {
   kg = Math.min(kg, D.barn.kg);
+  if (videoOffer) kg = Math.min(Math.floor(kg), videoOffer.kg, SALE_VIDEO.maxKg);
   if (kg < 1 || D.lvl < 2) return false;
-  var value = coopQuote(kg);
+  var value = videoOffer ? kg * videoOffer.unitPrice : coopQuote(kg);
   D.barn.kg -= kg; if (D.barn.kg < 0.5) { D.barn.kg = 0; D.barn.moist = 0; }
-  D.coop.pending.push({ amt: Math.round(value), at: t + DAY_MS });
+  D.coop.pending.push({ amt: videoOffer ? videoSaleValue(kg, videoOffer.unitPrice) : Math.round(value), video: !!videoOffer, at: t + DAY_MS });
   D.coop.sales += value; D.coop.yearSales += value; D.stats.sold += kg;
   gainXp(Math.round(kg / 50));
   return true;
 }
+
+// Freeze the price and maximum quantity shown at the start of a rewarded sale.
+function videoSaleOffer(market) {
+  if (market !== 'mill' && market !== 'coop') return null;
+  if (market === 'mill' && D.mill.queue) return null;
+  if (market === 'coop' && !coopOpen()) return null;
+  var kg = Math.min(SALE_VIDEO.maxKg, Math.floor(D.barn.kg));
+  if (kg < 1) return null;
+  var unitPrice = market === 'mill' ? millQuote(1) : coopQuote(1);
+  return { market: market, kg: kg, unitPrice: unitPrice };
+}
+function videoSaleValue(kg, unitPrice) { return Math.round(kg * unitPrice) * SALE_VIDEO.multiplier; }
 
 // Co-op loans: approval needs a video (the caller shows the rewarded ad first).
 function loanLimit() { return 3000 + 2000 * Math.max(0, D.lvl - 2); }
