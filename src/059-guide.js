@@ -70,9 +70,9 @@ function unlocksFor(from, through, gift) {
     });
     Object.keys(MACHINES).forEach(function (key) {
       var m = MACHINES[key];
-      if (!m.speed || m.lvl !== level) return;
+      if (m.lvl !== level) return;
       items.push('🚜 ' + m.name + ' • ' + baht(m.price) + ' • ' + m.desc);
-      if (!links.some(function (l) { return l.view === 'shop'; })) addLink('shop', null, 'ดูรถไถในร้าน');
+      if (!links.some(function (l) { return l.view === 'shop'; })) addLink('shop', null, 'ดูเครื่องจักรในร้าน');
     });
     Object.keys(LAND_EXPANSION).forEach(function (size) {
       var e = LAND_EXPANSION[size];

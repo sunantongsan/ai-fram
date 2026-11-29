@@ -7,11 +7,20 @@ function hitTest(x, y) {
   for (var k = drawOrder.length - 1; k >= 0; k--) {
     var who = drawOrder[k], w = W[who];
     if ((who === 'farmer' && t < D.help.awayUntil) || (isRobot(who) && !robotReady(who))) continue;
+    if (MACHINES[who]) {
+      if (D.up[who] && Math.abs(x - w.x) < 22 && y > w.y - 45 && y < w.y + 5)
+        return w.job ? { k: 'plot', i: w.job.plot } : { k: 'equipment', i: who };
+      continue;
+    }
     var half = who === 'buffalo' ? 34 : isRobot(who) ? 21 : 16;
     if (Math.abs(x - w.x) < half && y > w.y - 58 && y < w.y + 6) {
       if (isRobot(who)) return { k: 'robot', i: who };
       return { k: who === 'buffalo' ? (activeMachine() ? 'shop' : 'tui') : who };
     }
+  }
+  for (var station in STATION_SITE) {
+    var spot = STATION_SITE[station];
+    if (D.up[station] && Math.abs(x - spot.x) < 20 && y > spot.y - 33 && y < spot.y + 3) return { k: 'barn' };
   }
   var pet = buffaloPosition();
   if (activeMachine() && Math.abs(x - pet.x) < 30 && y > pet.y - 48 && y < pet.y + 6) return { k: 'tui' };
@@ -73,6 +82,7 @@ function boot() {
   var away = t - (D.last || t), report = null;
   if (away > 60000 || (away > 0 && D.clockUntil > D.last)) report = catchUp(D.last, t);
   else ensureMarket(t);
+  finishGrainLots(t);
   save();
   cv = $('world'); g = cv.getContext('2d');
   resize(); window.addEventListener('resize', resize);

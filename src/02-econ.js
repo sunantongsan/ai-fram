@@ -106,22 +106,23 @@ function buyItem(key, atCoop) {
 }
 function activeMachine() {
   var m = MACHINES[D.plower];
-  return m && m.speed && D.up[D.plower] ? m : null;
+  return m && m.plow && D.up[D.plower] ? m : null;
 }
 function workerName(who) {
+  if (MACHINES[who]) return MACHINES[who].name;
   return who === 'buffalo' && activeMachine() ? activeMachine().name : WORKER_NAME[who];
 }
 function choosePlower(key) {
   if (D.tasks.buffalo.length) return false;
-  if (key !== 'buffalo' && !(MACHINES[key] && MACHINES[key].speed && D.up[key])) return false;
+  if (key !== 'buffalo' && !(MACHINES[key] && MACHINES[key].plow && D.up[key])) return false;
   D.plower = key;
   return true;
 }
 function buyMachine(key) {
   var m = MACHINES[key];
-  if (!m || !m.speed || D.up[key] || D.lvl < m.lvl || !spend(m.price)) return false;
+  if (!Object.prototype.hasOwnProperty.call(MACHINES, key) || D.up[key] || D.lvl < m.lvl || !spend(m.price)) return false;
   D.up[key] = 1;
-  choosePlower(key);
+  if (m.plow) choosePlower(key);
   return true;
 }
 function canResize(p) {

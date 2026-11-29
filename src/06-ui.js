@@ -71,7 +71,10 @@ function hud(t) {
 function goalText(t) {
   var P = D.plots.filter(function (p) { return p.owned; });
   if (D.rainWarn && D.yard.kg > 0) return '🌧️ ฝนกำลังมา! แตะลานตากแล้ว "เก็บเข้ายุ้ง"';
-  if (P.some(function (p) { return p.st === 'ripe'; })) return '🌾 ข้าวสุกแล้ว! แตะแปลงนาแล้วสั่งลุงมี "เกี่ยวข้าว"';
+  if (P.some(function (p) { return p.st === 'ripe' && !queuedOn(p.id, 'harvest'); }))
+    return D.up.harvester ? '🌾 ข้าวสุกแล้ว แตะแปลงเพื่อส่งรถเกี่ยว' : '🌾 ข้าวสุกแล้ว! แตะแปลงนาแล้วสั่งเกี่ยวข้าว';
+  var harvesting = D.tasks.harvester[0];
+  if (harvesting) return '🌾 รถเกี่ยวรับงานแปลง ' + (harvesting.plot + 1) + ' แล้ว';
   if (P.some(function (p) { return p.st === 'grow' && p.water <= 25; })) return '💧 นาน้ำแห้ง ข้าวโตช้า — แตะแปลงแล้ว "ไขน้ำ"';
   if (!D.stats.plowed) return '👉 แตะแปลงนา แล้วให้' + workerName('buffalo') + 'ไถนา';
   if (!D.stats.planted) return '👉 ไถแล้ว! เลือกคนดำนา (ใช้กล้า 1 ชุดต่อไร่)';
@@ -93,8 +96,12 @@ function openSheet(view, arg) {
   try { if (window.FarmHaptics) window.FarmHaptics.tap('light'); } catch (e) {}
 }
 function closeSheet() { sheetView = null; selectedPlot = -1; $('sheet').classList.remove('open'); }
+var nextSheetRefresh = 0;
 function refreshSheet(force) {
   if (!sheetView) return;
+  var sheet = $('sheet'), t = now();
+  if (!force && (t < nextSheetRefresh || sheet.matches(':active') === true)) return;
+  nextSheetRefresh = t + 750;
   activeLesson = farmLesson();
   var r = VIEWS[sheetView](sheetArg, now());
   var lesson = activeLesson;
@@ -103,7 +110,13 @@ function refreshSheet(force) {
   var hint = lesson && lesson.view === sheetView && (sheetView !== 'plot' || lesson.arg === sheetArg)
     ? '<p class="lesson-line"><b>ลุงมีสอนทำนา ' + lesson.number + '/6</b> · ' + lesson.text + '</p>' : '';
   var html = '<div class="sh-head"><b>' + r.title + '</b><button class="x" data-act="close">✕</button></div><div class="sh-body">' + hint + r.body + '</div>';
-  if (force || html !== sheetHtml) { sheetHtml = html; $('sheet').innerHTML = html; }
+  if (html !== sheetHtml) {
+    var previous = sheetHtml && sheet.querySelector('.sh-body');
+    var scrollTop = previous ? previous.scrollTop : 0;
+    sheetHtml = html;
+    sheet.innerHTML = html;
+    if (scrollTop) sheet.querySelector('.sh-body').scrollTop = scrollTop;
+  }
 }
 var activeLesson = null;
 function btn(act, arg, text, cls, disabled) {
@@ -142,28 +155,60 @@ function videoSaleButton(market) {
 }
 function machineShelf() {
   var busy = D.tasks.buffalo.length > 0;
-  var live = '', planned = '';
-  Object.keys(MACHINES).forEach(function (key) {
-    var m = MACHINES[key], owned = D.up[key], selected = D.plower === key;
-    var price = 'เลเวล ' + m.lvl + ' · ' + baht(m.price);
-    var art = m.speed ? '<img class="machine-pic" src="assets/' + key + '.webp" alt="">' : '<div class="ci">' + m.icon + '</div>';
-    var action = '';
-    if (m.speed) {
-      if (owned) action = selected ? '<span class="tag green">กำลังใช้งาน</span>' : btn('plower', key, 'เลือกใช้ไถนา', '', busy);
-      else if (D.lvl < m.lvl) action = '<span class="tag">🔒 เลเวล ' + m.lvl + '</span>';
-      else action = btn('machine', key, 'ซื้อ · ' + baht(m.price), 'gold', D.money < m.price);
+  var plows = '', others = '';
+  Object.keys(MACHINES).sort(function (a, b) { return MACHINES[a].lvl - MACHINES[b].lvl; }).forEach(function (key) {
+    var m = MACHINES[key], action;
+    if (!D.up[key]) {
+      action = D.lvl < m.lvl ? '<span class="tag">🔒 เลเวล ' + m.lvl + '</span>' :
+        btn('machine', key, 'ซื้อ · ' + baht(m.price), 'gold', D.money < m.price);
+    } else if (m.plow) {
+      action = D.plower === key ? '<span class="tag green">กำลังใช้งาน</span>' : btn('plower', key, 'เลือกใช้ไถนา', '', busy);
+    } else {
+      action = btn('equipment', key, m.jobs ? 'เลือกงานลงแปลง' : 'ดูงานที่ยุ้ง', 'green');
     }
-    var card = '<div class="card">' + art + '<b>' + m.name + '</b><small>' + m.desc + '</small><small>' +
-      (m.speed ? price : 'เป้าหมาย ' + price) + '</small>' + action + '</div>';
-    if (m.speed) live += card; else planned += card;
+    var card = '<div class="card"><img class="machine-pic" src="assets/' + key + '.webp" alt=""><b>' + m.name +
+      '</b><small>' + m.desc + '</small><small>เลเวล ' + m.lvl + ' · ' + baht(m.price) + '</small>' + action + '</div>';
+    if (m.plow) plows += card; else others += card;
   });
   var team = '<p class="note">เก็บเงินซื้อรถไถได้เร็วขึ้นด้วยการขายข้าวแบบดูวิดีโอ ×' + SALE_VIDEO.multiplier + ' ที่โรงสีหรือสหกรณ์</p><p>ผู้ไถตอนนี้ · <b>' + workerName('buffalo') + '</b></p>';
   if (activeMachine()) team += btn('plower', 'buffalo', 'ใช้เจ้าทุยไถนา', '', busy);
   if (busy && (D.up.tiller || D.up.tractor)) team += '<p class="note">สลับผู้ไถได้เมื่อคิวไถว่าง</p>';
-  return '<h4>รถไถประจำฟาร์ม</h4>' + team + '<div class="cards">' + live + '</div>' +
-    '<h4>เครื่องจักรในแผน · ยังไม่เปิดขาย</h4><div class="cards">' + planned + '</div>';
+  return '<h4>รถไถประจำฟาร์ม</h4>' + team + '<div class="cards">' + plows + '</div>' +
+    '<h4>เครื่องจักรลงแปลงและหลังเก็บเกี่ยว</h4><div class="cards">' + others + '</div>';
+}
+function machineOrderButton(key, kind, plot, label) {
+  return btn('machineJob', key + ':' + kind + ':' + plot.id, label, 'green', !!canDo(kind, plot) || D.tasks[key].length >= 4);
+}
+function stationCards(t) {
+  var body = '';
+  if (D.up.thresher) {
+    var q = D.threshLots;
+    body += '<div class="box"><b>เครื่องนวดข้าว</b><p>' + (q.length ? 'กำลังนวด ' + fmt(q[0].kg) +
+      ' กก. · อีก ' + secs(q[0].at - t) + ' · รออีก ' + (q.length - 1) + ' ล็อต' : 'พร้อมรับรวงจากคนหรือหุ่นที่เกี่ยว ได้เมล็ดเพิ่ม 10%') + '</p></div>';
+  }
+  if (D.up.dryer) {
+    var offer = dryerOffer(), lot = D.dryerLot;
+    body += '<div class="box"><b>เครื่องอบข้าว</b><p>' + (lot ? 'กำลังอบ ' + fmt(lot.kg) + ' กก. · อีก ' + secs(lot.at - t) :
+      'รับข้าวจากยุ้งรอบละไม่เกิน ' + fmt(DRYER_CAPACITY) + ' กก. อบถึงความชื้น 15% แล้วคืนเข้ายุ้ง') + '</p>';
+    if (offer) body += btn('startDryer', '', 'อบ ' + fmt(offer.kg) + ' กก. · ' + secs(offer.ms) + ' · ค่าอบ ' + baht(offer.cost), 'gold', D.money < offer.cost);
+    else if (!lot) body += '<small>รอข้าวในยุ้งที่มีความชื้นเกิน 15%</small>';
+    body += '</div>';
+  }
+  return body;
 }
 var VIEWS = {
+  equipment: function (key, t) {
+    var m = MACHINES[key];
+    if (!m || !m.jobs || !D.up[key]) return null;
+    var body = '<p>' + m.desc + '</p>', choices = '';
+    D.plots.forEach(function (p) {
+      if (!p.owned) return;
+      m.jobs.forEach(function (kind) {
+        if (!canDo(kind, p)) choices += machineOrderButton(key, kind, p, JOB[kind].name + ' · แปลง ' + (p.id + 1) + ' (' + plotRai(p) + ' ไร่)');
+      });
+    });
+    return { title: m.name, body: body + (choices ? '<div class="row">' + choices + '</div>' : '<p class="note">ยังไม่มีแปลงพร้อมรับงานนี้</p>') + queueHtml(t, key) };
+  },
   intro: function () {
     return { title: '🌾 Tui Farm ทุยฟาร์ม', body:
       '<div class="talk"><img class="face" src="assets/farmer_front.webp" alt=""><p><b>ลุงมี:</b> สวัสดีหลานเอ๊ย! นี่คือนา 3 ไร่ของบ้านเรา กับเพื่อนคู่ใจ <b>เจ้าทุย</b> 🐃</p></div>' +
@@ -232,6 +277,14 @@ var VIEWS = {
       var why = canDo(k, p), j = JOB[k], extra = k === 'plant' ? ' <small>ใช้กล้า ' + plotRai(p) + ' ชุด · มี ' + D.inv.seed + '</small>' : k === 'fert' ? ' <small>' + (D.inv.fert ? '🧪' + D.inv.fert : '🟤' + D.inv.dung) + '</small>' : '';
       return btn('job', k + ':' + i, (k === 'plow' && activeMachine() ? '🚜' : j.icon) + ' ' + j.name + extra + '<small>' + workerName(j.who === 'farmer' ? D.fieldHand : j.who) + '</small>', why ? '' : 'green', !!why);
     }).join('') + '</div>';
+    var machineActions = '';
+    FIELD_MACHINES.forEach(function (key) {
+      if (!D.up[key]) return;
+      MACHINES[key].jobs.forEach(function (kind) {
+        if (acts.indexOf(kind) >= 0) machineActions += machineOrderButton(key, kind, p, MACHINES[key].name + ' · ' + JOB[kind].name);
+      });
+    });
+    if (machineActions) body += '<h4>สั่งเครื่องจักรลงแปลง</h4><div class="row">' + machineActions + '</div>';
     var reasons = acts.map(function (k) { return canDo(k, p); }).filter(function (x) { return x && x !== 'สั่งงานนี้ไว้แล้ว' && x !== 'น้ำเต็มแล้ว' && x !== 'ใส่ปุ๋ยรอบนี้แล้ว'; });
     if (reasons.length) body += '<p class="note warn">' + reasons[0] + '</p>';
     if (p.st === 'grow') body += '<div class="row">' + btn('adGrow', i, '▶️ ดูวิดีโอ เร่งข้าวโต', 'gold') + '</div>';
@@ -246,7 +299,7 @@ var VIEWS = {
       btn('toBarn', '', '🏚️ เก็บเข้ายุ้ง', D.rainWarn ? 'gold' : '', y.kg < 1) + '</div></div>';
     if (y.kg > 0 && y.moist > DRY_MIN) body += '<div class="row">' + btn('adDry', '', '▶️ ดูวิดีโอ ตากแห้งทันที', 'gold') + '</div>';
     body += '<p class="note">ข้าวที่ความชื้นเกิน 15% โดนหักราคา 2% ต่อ 1% · ฝนตกใส่ลานตากความชื้นเพิ่ม · หนูและมอดกินข้าวในยุ้งวันละ ' + (barnLossRate() * 100) + '%</p>';
-    return { title: '🌾 ยุ้งฉาง & ลานตาก', body: body + facilityCard('barn') + facilityCard('yard') };
+    return { title: '🌾 ยุ้งฉาง & ลานตาก', body: body + stationCards(t) + facilityCard('barn') + facilityCard('yard') };
   },
   mill: function (a, t) {
     var q = D.mill.queue, kg = D.barn.kg;
@@ -285,7 +338,7 @@ var VIEWS = {
   clock: function (arg, t) {
     var left = Math.max(0, D.clockUntil - t);
     var body = '<p><b>' + (left ? 'เหลือเวลา ' + secs(left) : 'พร้อมเริ่มงาน') + '</b></p>' +
-      '<p>' + workerName('buffalo') + 'ไถนา ลุงมีและหุ่นที่มีอยู่จะดำนา ไขน้ำ ถอนหญ้า ใส่ปุ๋ย และเกี่ยวข้าวเข้ายุ้งเอง ใช้กล้าและปุ๋ยจากคลังของคุณ</p>' +
+      '<p>' + workerName('buffalo') + 'ไถนา เครื่องที่ซื้อไว้จะรับงานเฉพาะทางก่อน ลุงมีและหุ่นช่วยงานแปลงอื่น ใช้กล้าและปุ๋ยจากคลัง การอบข้าวที่มีค่าใช้จ่ายต้องสั่งเอง</p>' +
       '<p class="note">ซื้อของและขายข้าวเองได้ตามเดิม เพิ่มเวลาได้ระหว่างใช้งาน เมื่อหมดเวลา คนงานจะทำงานที่รับไว้ให้เสร็จ</p>' +
       '<p>💎 เพชรของคุณ ' + fmt(D.gems) + '</p>' +
       '<div class="row">' + btn('clockAd', '', '▶ ดูวิดีโอ +' + WORK_CLOCK.videoMinutes + ' นาที', 'green') +
@@ -336,11 +389,11 @@ var VIEWS = {
 };
 function queueHtml(t, only) {
   var out = '';
-  ['buffalo', 'farmer', 'robot', 'robot2'].forEach(function (who) {
+  Object.keys(D.tasks).forEach(function (who) {
     if (only && only !== who) return;
     var q = D.tasks[who]; if (!q.length) return;
     out += '<p class="note"><b>' + workerName(who) + '</b>: ' + q.map(function (x, k) {
-      var pct = Math.floor(x.done / jobTime(x.kind, x.plot) * 100);
+      var pct = Math.floor(x.done / jobTime(x.kind, x.plot, who) * 100);
       return JOB[x.kind].name + ' แปลง ' + (x.plot + 1) + (k === 0 ? ' (' + pct + '%)' : '') + ' <a data-act="cancel" data-arg="' + who + ':' + k + '">✕</a>';
     }).join(' → ') + '</p>';
   });
@@ -354,8 +407,24 @@ var ACT = {
     if (expandPlot(+parts[0], +parts[1])) { save(); toast('ขยายแปลงเป็น ' + parts[1] + ' ไร่แล้ว', 'green'); }
   },
   machine: function (key) {
-    if (buyMachine(key)) { save(); toast('ได้' + MACHINES[key].name + (D.plower === key ? ' พร้อมไถแล้ว' : ' เลือกใช้ได้เมื่อคิวไถว่าง'), 'gold'); }
+    if (!buyMachine(key)) return;
+    save();
+    var m = MACHINES[key];
+    var where = m.plow ? (D.plower === key ? ' พร้อมไถแล้ว' : ' เลือกใช้ได้เมื่อคิวไถว่าง') :
+      m.jobs ? ' สั่งงานที่แปลงนาได้แล้ว' : ' พร้อมใช้งานที่ยุ้ง';
+    toast('ได้' + m.name + where, 'gold');
   },
+  equipment: function (key) {
+    if (D.up[key] && MACHINES[key]) openSheet(MACHINES[key].jobs ? 'equipment' : 'barn', key);
+  },
+  machineJob: function (arg) {
+    var parts = arg.split(':'), key = parts[0];
+    if (FIELD_MACHINES.indexOf(key) < 0 || !D.plots[+parts[2]]) return;
+    var why = order(parts[1], +parts[2], key);
+    if (why) toast(why, 'red');
+    else { save(); toast(MACHINES[key].name + ' รับงานแปลง ' + (+parts[2] + 1) + ' แล้ว', 'green'); }
+  },
+  startDryer: function () { if (startDryer(now())) { save(); toast('เริ่มอบข้าวแล้ว', 'gold'); } },
   plower: function (key) {
     if (choosePlower(key)) { save(); toast('เลือก' + workerName('buffalo') + 'ไถนาแล้ว', 'green'); }
   },

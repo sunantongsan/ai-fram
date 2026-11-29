@@ -4,7 +4,8 @@
 // World layout (logical units, 400 x 760). Shared with the renderer.
 var L = {
   house: { x: 72, y: 150 }, yard: { x: 200, y: 162, w: 112, h: 58 }, barn: { x: 336, y: 148 },
-  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 }, robot2: { x: 317, y: 224 } },
+  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 }, robot2: { x: 317, y: 224 },
+    planter: { x: 85, y: 618 }, drone: { x: 200, y: 618 }, harvester: { x: 315, y: 618 } },
   plot: function (i) { var scale = 0.76 + (plotRai(D.plots[i]) - 1) * 0.12;
     var w = 174 * scale, h = 110 * scale;
     return { x: 109 + i % 2 * 182 - w / 2, y: 305 + Math.floor(i / 2) * 122 - h / 2, w: w, h: h }; },
@@ -32,16 +33,17 @@ Object.keys(L.home).forEach(function (who) {
 var WALK = 70; // units per second
 
 function workerSpeed(who, t) {
+  if (MACHINES[who] && MACHINES[who].jobs) return MACHINES[who].speed;
   var s = 1;
   if (t < D.help.until) s *= 3;                                     // ลงแขก: neighbours help
   if (who === 'buffalo') s *= activeMachine() ? activeMachine().speed : 0.8 + D.tui.happy / 250;              // a happy buffalo works faster
   return s;
 }
-function jobTime(kind, plotId) {
+function jobTime(kind, plotId, who) {
   var ms = T[kind];
   if (rowWork(kind) && plotId != null) ms *= plotRai(D.plots[plotId]);
   if (kind === 'plow' && D.up.plow && !activeMachine()) ms /= 1.5;
-  if (kind === 'harvest' && D.up.sickle) ms /= 1.5;
+  if (kind === 'harvest' && D.up.sickle && who !== 'harvester') ms /= 1.5;
   if (kind === 'water' && D.up.pump) ms /= 2;
   return ms;
 }
@@ -68,6 +70,11 @@ function order(kind, plotId, fieldHand) {
   var p = D.plots[plotId], why = canDo(kind, p);
   if (why) return why;
   var who = JOB[kind].who;
+  var machine = MACHINES[fieldHand];
+  if (machine) {
+    if (!machine.jobs || !D.up[fieldHand] || machine.jobs.indexOf(kind) < 0) return 'เครื่องนี้รับงานดังกล่าวไม่ได้';
+    who = fieldHand;
+  }
   if (who === 'farmer' && isRobot(fieldHand)) who = fieldHand;
   if (isRobot(who) && !robotReady(who)) return 'ยังไม่ได้ปลดล็อกเจ้าหัวมัน';
   var q = D.tasks[who];
@@ -85,7 +92,7 @@ function cancelTask(who, idx) {
   D.tasks[who].splice(idx, 1);
 }
 
-function finishJob(q, t) {
+function finishJob(q, t, who) {
   var p = D.plots[q.plot];
   gainXp(JOB[q.kind].xp);
   switch (q.kind) {
@@ -94,7 +101,7 @@ function finishJob(q, t) {
     case 'water': p.water = 100; break;
     case 'fert': p.fert = q.dung ? 0.15 : 0.25; break;
     case 'weed': p.weeds = 0; break;
-    case 'harvest': harvestPlot(p, t); break;
+    case 'harvest': harvestPlot(p, t, who); break;
   }
 }
 function plotYield(p, t) {
@@ -105,13 +112,19 @@ function plotYield(p, t) {
   y *= 1 - p.birds;
   return Math.max(0, y);
 }
-function harvestPlot(p, t) {
+function harvestPlot(p, t, who) {
   var kg = Math.round(plotYield(p, t)), moist = Math.round(rnd(24, 27));
-  var b = D.barn, tot = b.kg + kg;
-  b.moist = tot > 0 ? (b.moist * b.kg + moist * kg) / tot : 0; b.kg = tot;
+  var thresh = D.up.thresher && who !== 'harvester';
+  if (thresh || who === 'harvester') kg = Math.round(kg * THRESH_RECOVERY);
+  if (thresh) {
+    var queue = D.threshLots;
+    var start = queue.length ? Math.max(t, queue[queue.length - 1].at) : t;
+    queue.push({ kg: kg, moist: moist, at: start + 20000 * plotRai(p) });
+  } else storeGrain(kg, moist);
   p.st = 'stubble'; p.p = 0; p.water = 0; p.weeds = 0; p.fert = 0; p.birds = 0;
   D.stats.harvests++;
   if (!SIM_QUIET) fxHarvest(p.id, kg);
+  if (thresh) { onToast('ส่งรวงข้าวเข้าเครื่องนวด · รอรับ ' + fmt(kg) + ' กก.', 'green'); return; }
   onToast('เกี่ยวได้ข้าวเปลือก ' + fmt(kg) + ' กก. เข้ายุ้งฉาง (ความชื้น ' + moist + '%)', 'green');
 }
 
@@ -138,7 +151,7 @@ function workerTick(who, t, dt) {
   var w = W[who], q = D.tasks[who][0];
   if (who === 'farmer' && t < D.help.awayUntil) q = null;
   w.moving = false; w.working = false;
-  var target = L.home[who], length = q ? jobTime(q.kind, q.plot) : 0;
+  var target = L.home[who], length = q ? jobTime(q.kind, q.plot, who) : 0;
   // An idle buffalo wanders off to soak in the mud wallow (แช่ปลัก).
   if (who === 'buffalo') {
     w.idleMs = q ? 0 : (w.idleMs || 0) + dt;
@@ -173,7 +186,7 @@ function workerTick(who, t, dt) {
     var at = fieldPosition(q.plot, q.done / length, q.kind);
     w.x = at.x; w.y = at.y; w.face = at.face;
   }
-  if (q.done >= length) { D.tasks[who].shift(); finishJob(q, t); w.job = null; w.working = false; }
+  if (q.done >= length) { D.tasks[who].shift(); finishJob(q, t, who); w.job = null; w.working = false; }
 }
 function canDoAtWork(q) {          // returns true when the job no longer makes sense
   var p = D.plots[q.plot];
@@ -215,6 +228,38 @@ function fieldEvents(t, dt) {
   }
 }
 
+function storeGrain(kg, moist) {
+  var b = D.barn, total = b.kg + kg;
+  if (!total) return;
+  b.moist = (b.moist * b.kg + moist * kg) / total;
+  b.kg = total;
+}
+function dryerOffer() {
+  var kg = Math.min(DRYER_CAPACITY, Math.floor(D.barn.kg));
+  if (!D.up.dryer || D.dryerLot || kg < 1 || D.barn.moist <= 15) return null;
+  return { kg: kg, cost: Math.ceil(kg / 5), ms: Math.ceil(D.barn.moist - 15) * 3000 };
+}
+function startDryer(t) {
+  var batch = dryerOffer();
+  if (!batch || !spend(batch.cost)) return false;
+  D.barn.kg -= batch.kg;
+  if (!D.barn.kg) D.barn.moist = 0;
+  D.dryerLot = { kg: batch.kg, at: t + batch.ms };
+  return true;
+}
+function finishGrainLots(t) {
+  while (D.threshLots.length && D.threshLots[0].at <= t) {
+    var lot = D.threshLots.shift();
+    storeGrain(lot.kg, lot.moist);
+    if (!SIM_QUIET) onToast('นวดเสร็จ ข้าวเข้ายุ้ง ' + fmt(lot.kg) + ' กก.', 'green');
+  }
+  if (D.dryerLot && D.dryerLot.at <= t) {
+    var dry = D.dryerLot;
+    D.dryerLot = null;
+    storeGrain(dry.kg, 15);
+    if (!SIM_QUIET) onToast('อบเสร็จ ข้าวความชื้น 15% กลับเข้ายุ้ง ' + fmt(dry.kg) + ' กก.', 'green');
+  }
+}
 function yardTick(t, dt) {
   var y = D.yard;
   if (y.kg <= 0) { y.dryT = 0; return; }
@@ -234,8 +279,7 @@ function toYard() {
 }
 function toBarn() {
   var y = D.yard, kg = y.kg; if (kg < 1) return 0;
-  var b = D.barn, tot = b.kg + kg;
-  b.moist = (b.moist * b.kg + y.moist * kg) / tot; b.kg = tot;
+  storeGrain(kg, y.moist);
   y.kg = 0; y.moist = 0; y.dryT = 0;
   return kg;
 }
@@ -262,6 +306,8 @@ function tick(t, dt) {
   workerTick('buffalo', t, dt);
   if (robotReady()) workerTick('robot', t, dt);
   if (robotReady('robot2')) workerTick('robot2', t, dt);
+  FIELD_MACHINES.forEach(function (key) { if (D.up[key]) workerTick(key, t, dt); });
+  finishGrainLots(t);
   yardTick(t, dt);
   buffaloTick(t, dt);
 }

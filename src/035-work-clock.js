@@ -32,6 +32,7 @@ function runWorkClock(t) {
   if (t < D.clockFrom || t >= D.clockUntil || t < nextClockOrder) return;
   nextClockOrder = t + 1000;
   assignClockOrder('buffalo', ['plow']);
+  FIELD_MACHINES.forEach(function (key) { if (D.up[key]) assignClockOrder(key, MACHINES[key].jobs); });
   var jobs = ['harvest', 'water', 'plant', 'weed', 'fert'];
   if (t >= D.help.awayUntil) assignClockOrder('farmer', jobs);
   if (robotReady()) assignClockOrder('robot', jobs);

@@ -28,14 +28,17 @@ var LAND_EXPANSION = {
 };
 function plotRai(p) { return p.rai || 1; }
 var MACHINES = {
-  tiller: { name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6, price: 450000, speed: 2, desc: 'ไถเร็ว 2 เท่าของเวลาไถมาตรฐาน' },
-  tractor: { name: 'รถไถใหญ่', lvl: 10, price: 1800000, speed: 3, desc: 'ไถเร็ว 3 เท่าของเวลาไถมาตรฐาน' },
-  thresher: { name: 'เครื่องนวดข้าว', icon: '🌾', lvl: 7, price: 700000, desc: 'แยกเมล็ดข้าวจากรวงหลังเกี่ยว' },
-  planter: { name: 'หุ่นดำนา', icon: '🤖', lvl: 10, price: 2200000, desc: 'ลงกล้าข้าวเป็นแถว' },
-  drone: { name: 'โดรนเกษตร', icon: '🛸', lvl: 12, price: 2600000, desc: 'พ่นบำรุงข้าวจากอากาศ' },
-  dryer: { name: 'เครื่องอบข้าว', icon: '♨️', lvl: 12, price: 2800000, desc: 'ลดความชื้นของข้าวหลังเกี่ยว' },
-  harvester: { name: 'รถเกี่ยวข้าว', icon: '🌾', lvl: 12, price: 3200000, desc: 'เก็บเกี่ยวข้าวแปลงใหญ่' }
+  tiller: { name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6, price: 450000, plow: true, speed: 2, desc: 'ไถเร็ว 2 เท่าของเวลาไถมาตรฐาน' },
+  tractor: { name: 'รถไถใหญ่', lvl: 10, price: 1800000, plow: true, speed: 3, desc: 'ไถเร็ว 3 เท่าของเวลาไถมาตรฐาน' },
+  thresher: { name: 'เครื่องนวดข้าว', icon: '🌾', lvl: 7, price: 700000, desc: 'นวดรวงที่คนหรือหุ่นเกี่ยว กู้เมล็ดเพิ่ม 10% · 20 วินาทีต่อไร่' },
+  planter: { name: 'หุ่นดำนา', icon: '🤖', lvl: 10, price: 2200000, jobs: ['plant'], speed: 3, desc: 'ลงกล้าตามแถวเร็ว 3 เท่า ใช้กล้าจากคลัง 1 ชุดต่อไร่' },
+  drone: { name: 'โดรนเกษตร', icon: '🛸', lvl: 12, price: 2600000, jobs: ['weed', 'fert'], speed: 3, desc: 'บินหว่านปุ๋ยและกำจัดวัชพืชเร็ว 3 เท่า หว่านปุ๋ยใช้ปุ๋ยจากคลัง' },
+  dryer: { name: 'เครื่องอบข้าว', icon: '♨️', lvl: 12, price: 2800000, desc: 'อบข้าวจากยุ้งได้แม้ฝนตก สูงสุด 1,350 กก. ต่อรอบ ลดความชื้นเหลือ 15%' },
+  harvester: { name: 'รถเกี่ยวข้าว', icon: '🌾', lvl: 12, price: 3200000, jobs: ['harvest'], speed: 4, desc: 'เกี่ยวเร็ว 4 เท่า พร้อมนวดในตัว ได้เมล็ดเพิ่ม 10% แล้วส่งเข้ายุ้ง' }
 };
+var FIELD_MACHINES = Object.keys(MACHINES).filter(function (key) { return MACHINES[key].jobs; });
+var DRYER_CAPACITY = 1350;
+var THRESH_RECOVERY = 1.10;
 // Items. price = normal shop price; coop members pay 20% less at the co-op.
 var ITEMS = {
   seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 ไร่' },
@@ -62,10 +65,10 @@ var FACILITIES = {
 var FARM_PHASES = [
   { lvl: 1, name: 'นาสามไร่', live: true, detail: 'ไถ ดำนา เกี่ยว ตาก และขายข้าวล็อตแรก' },
   { lvl: 3, name: 'ตั้งหลัก', live: true, detail: 'เลี้ยงหุ่นช่วยงาน ต่อเติมบ้าน ปรับคันนา เสริมยุ้ง และขยายลานตาก' },
-  { lvl: 6, name: 'เครื่องทุ่นแรง', live: true, detail: 'ใช้ควายเหล็กไถนาและขยายแปลงเดิมได้ถึง 3 ไร่ • เครื่องนวดข้าวอยู่ในแผน' },
-  { lvl: 10, name: 'ลุงมีเป็นผู้จัดการ', live: true, detail: 'ใช้รถไถใหญ่แทนเจ้าทุย • โต๊ะสั่งงานและหุ่นดำนาเฉพาะทางอยู่ในแผน' },
-  { lvl: 12, name: 'รับงานสหกรณ์', detail: 'กระดานสัญญาส่งข้าว รถเกี่ยว โดรน และเครื่องอบ' },
-  { lvl: 16, name: 'ฟาร์มอัตโนมัติ', detail: 'แผนงานรายแปลง เซ็นเซอร์น้ำ และคิวเครื่องจักร' }
+  { lvl: 6, name: 'เครื่องทุ่นแรง', live: true, detail: 'ใช้ควายเหล็กไถนาและขยายแปลงเดิมได้ถึง 3 ไร่ • เริ่มใช้เครื่องนวดข้าวที่เลเวล 7' },
+  { lvl: 10, name: 'ลุงมีเป็นผู้จัดการ', live: true, detail: 'ใช้รถไถใหญ่แทนเจ้าทุย • ใช้หุ่นดำนาเฉพาะทางลงกล้าตามแถว' },
+  { lvl: 12, name: 'เครื่องจักรครบวงจร', live: true, detail: 'โดรนดูแลข้าว รถเกี่ยวพร้อมนวด และเครื่องอบข้าวพร้อมขาย' },
+  { lvl: 16, name: 'ฟาร์มอัตโนมัติ', detail: 'แผนงานรายแปลง เซ็นเซอร์น้ำ และแนวคิดให้ลุงมีสร้างโรงสีของตัวเอง' }
 ];
 function phaseAt(level) {
   var current = FARM_PHASES[0];
@@ -91,7 +94,8 @@ function freshSave() {
     plower: 'buffalo', inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
-    tasks: { farmer: [], buffalo: [], robot: [], robot2: [] }, fieldHand: 'farmer',
+    threshLots: [], dryerLot: null,
+    tasks: { farmer: [], buffalo: [], robot: [], robot2: [], planter: [], drone: [], harvester: [] }, fieldHand: 'farmer',
     tui: { happy: 60, dungT: 0 },               // เจ้าทุย the buffalo
     day: -1, market: null, events: [], news: [],
     rain: 0, rainWarn: 0, drought: false, fertCost: 1,
@@ -121,8 +125,7 @@ function loadSave() {
         if (s.up && s.up.robot >= 2) s.up.house = 1;
         var f = freshSave();
         for (var k in f) if (s[k] === undefined) s[k] = f[k];
-        if (!Array.isArray(s.tasks.robot)) s.tasks.robot = [];
-        if (!Array.isArray(s.tasks.robot2)) s.tasks.robot2 = [];
+        Object.keys(f.tasks).forEach(function (key) { if (!Array.isArray(s.tasks[key])) s.tasks[key] = []; });
         if (s.fieldHand !== 'robot' && s.fieldHand !== 'robot2') s.fieldHand = 'farmer';
         return s;
       }

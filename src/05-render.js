@@ -264,13 +264,15 @@ function render(t, dt, selected) {
   drawHouse(); drawYard(t); drawBarn(); drawCat(t);
   for (var i = 0; i < D.plots.length; i++) drawPlot(D.plots[i], t, selected === i);
   drawMill(t); drawCoop();
+  drawGrainStations(t);
   drawWallow(t);
   drawEgrets(t, dt);
   // draw characters back-to-front
   if (activeMachine()) drawBuffalo(t);
   drawOrder.sort(function (a, b) { return W[a].y - W[b].y; });
   drawOrder.forEach(function (who) {
-    if (who !== 'buffalo') drawFieldHand(t, who);
+    if (MACHINES[who]) drawFieldMachine(who, t);
+    else if (who !== 'buffalo') drawFieldHand(t, who);
     else if (activeMachine()) drawMachine(t);
     else drawBuffalo(t);
   });

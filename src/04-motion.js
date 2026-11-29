@@ -39,6 +39,32 @@ function drawFieldHand(t, who) {
 function buffaloPosition() {
   return activeMachine() ? { x: L.wallow.x + 4, y: L.wallow.y + 2, face: 1, wallowing: true } : W.buffalo;
 }
+var STATION_SITE = { thresher: { x: 366, y: 193 }, dryer: { x: 228, y: 195 } };
+function drawGrainStations(t) {
+  Object.keys(STATION_SITE).forEach(function (key) {
+    if (!D.up[key]) return;
+    var spot = STATION_SITE[key], active = key === 'dryer' ? D.dryerLot : D.threshLots.length;
+    sprite(g, key, spot.x, spot.y + (active ? Math.sin(t / 54) * .65 : 0), 32);
+    if (active) {
+      var phase = (t / 790) % 1;
+      ell(spot.x + 9, spot.y - (key === 'dryer' ? 28 + 6 * phase : 7 - 5 * phase), 2 + phase, 1.4,
+        key === 'dryer' ? 'rgba(230,240,235,.65)' : '#e7ae37');
+    }
+  });
+}
+function drawFieldMachine(key, t) {
+  if (!D.up[key]) return;
+  var w = W[key], air = key === 'drone', active = w.moving || w.working;
+  var lift = air && active ? 14 + 2 * Math.sin(t / 210) : 0;
+  shadow(w.x, w.y, air ? 12 : 19);
+  sprite(g, key, w.x, w.y - lift + (active ? .6 * Math.sin(t / 65) : 0), air ? 27 : 39, w.face < 0);
+  if (air && w.working) {
+    for (var i = 0; i < 7; i++) {
+      var drop = (t / 470 + i / 7) % 1;
+      ell(w.x + (i - 3) * (1 + drop), w.y - lift + drop * 15, 1, 1.4, w.job.kind === 'fert' ? '#d4aa54' : '#9cdbd6');
+    }
+  }
+}
 function drawMachine(t) {
   var w = W.buffalo;
   var bounce = w.moving || w.working ? Math.sin(t / 55) * .65 : 0;
@@ -95,10 +121,13 @@ function tillProgress(r, progress) {
       r.x + left * r.w, r.y + row * r.h / 4, coverage * r.w, r.h / 4);
   }
 }
+var PADDY_HANDS = ['farmer', 'robot', 'robot2', 'planter', 'harvester'];
 function drawPaddy(p, r, t) {
-  var work = W.farmer.job;
-  if (!work || work.plot !== p.id || !rowWork(work.kind)) work = W.robot.job;
-  if (!work || work.plot !== p.id || !rowWork(work.kind)) work = W.robot2.job;
+  var work, hand;
+  for (var who of PADDY_HANDS) {
+    var job = W[who].job;
+    if (job && job.plot === p.id && rowWork(job.kind)) { work = job; hand = who; break; }
+  }
   var sow = work && work.plot === p.id && work.kind === 'plant';
   var cut = work && work.plot === p.id && work.kind === 'harvest';
   var crop = p.st === 'grow' || p.st === 'ripe';
@@ -114,7 +143,7 @@ function drawPaddy(p, r, t) {
   if (!img) return;
   var stage = p.st === 'ripe' ? 3 : p.p < .25 ? 0 : p.p < .62 ? 1 : 2;
   var growth = p.st === 'ripe' ? 1 : p.p || 0;
-  var plants = sow || cut ? work.done / jobTime(work.kind, p.id) * 4 : 4;
+  var plants = sow || cut ? work.done / jobTime(work.kind, p.id, hand) * 4 : 4;
   for (var row = 0; row < 4; row++) for (var col = 0; col < 7; col++) {
     var order = row + .86 * ((row % 2 ? 6 - col : col) + .5) / 7;
     if ((sow && order > plants) || (cut && order < plants)) continue;
