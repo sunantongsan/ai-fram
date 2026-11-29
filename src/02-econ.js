@@ -239,9 +239,13 @@ function economyTick(t) {
   ensureMarket(t);
   if (D.mill.queue && t >= D.mill.queue.at) finishMill(false);
   var pend = D.coop.pending;
-  for (var i = pend.length - 1; i >= 0; i--) if (t >= pend[i].at) {
-    var got = pay(pend[i].amt); pend.splice(i, 1);
-    if (!SIM_QUIET) fxCoins(L.coop, got);
-    onToast('สหกรณ์โอนค่าข้าว ' + baht(got), 'gold');
-  }
+  for (var i = pend.length - 1; i >= 0; i--) if (t >= pend[i].at) receiveCoop(i);
+}
+function receiveCoop(index) {
+  var sale = D.coop.pending[index];
+  if (!sale) return;
+  D.coop.pending.splice(index, 1);
+  var got = pay(sale.amt);
+  if (!SIM_QUIET) fxCoins(L.coop, got);
+  onToast('สหกรณ์โอนค่าข้าว ' + baht(got), 'gold');
 }

@@ -231,6 +231,24 @@ g("finishGrainLots(due-1);var pre=D.barn.kg;finishGrainLots(due);finishGrainLots
 ok(g("pre===135 && D.barn.kg===1485 && Math.abs(D.barn.moist-(135*25+1350*15)/1485)<1e-8 && !D.dryerLot"), 'dryer runs through rain and mixes dry and wet rice by weight');
 g("D=freshSave();delete D.tasks.planter;delete D.tasks.drone;delete D.tasks.harvester;delete D.threshLots;delete D.dryerLot;save();boot()");
 ok(g("FIELD_MACHINES.every(k=>Array.isArray(D.tasks[k])) && !D.threshLots.length && D.dryerLot===null"), 'pre-machine saves initialize equipment queues without granting purchases');
+g("D=freshSave();ensureMarket(now());hud(now());var gt=now();function waitForKind(k){return farmWaits(now()).find(w=>w.id.startsWith(k+'-'))}");
+ok(g("$('gems').textContent==='100' && VIEWS.waits(null,gt).body.includes('ยังไม่มีงาน')"), 'gem balance and empty wait list are visible on a fresh farm');
+g("D.gems=0;save();D=loadSave();hud(gt);D.plots[0].st='grow';D.plots[0].water=80;D.plots[0].p=0.5;var crop=waitForKind('crop');ACT.rushGems(crop.id);ACT.rushConfirm(crop.id);");
+ok(g("$('gems').textContent==='0' && D.gems===0 && D.plots[0].st==='grow' && crop.cost===3 && VIEWS.plot(0,gt).body.includes(crop.id)"), 'old zero balance persists and a three-minute crop cannot be rushed without funds');
+g("D.gems=100;ACT.rushGems(crop.id);ACT.rushCancel();ACT.rushConfirm(crop.id);var before=D.gems;ACT.rushGems(crop.id);D.plots[0].p=.84;ACT.rushConfirm(crop.id);ACT.rushConfirm(crop.id);");
+ok(g("before===100 && D.gems===99 && D.plots[0].st==='ripe' && D.plots[0].ripeAt===gt"), 'cancel is free, confirmation uses current lower cost once and ripens only the crop');
+g("var oldId=crop.id;finishJob({kind:'plant',plot:0},gt,'farmer');var fresh=waitForKind('crop');");
+ok(g("oldId!==fresh.id && !currentWait(oldId)"), 'a new planting cycle has a fresh offer identity');
+g("order('plow',1);order('plow',2);var job=waitForKind('work');var purse=D.gems;window.FarmAds={showRewarded:function(){}};ACT.rushVideo(job.id);farmAdResult('closed');ACT.rushVideo(job.id);farmAdResult('unavailable')");
+ok(g("D.tasks.buffalo.length===2 && D.gems===purse"), 'early close and no ad leave the work order intact');
+g("ACT.rushVideo(job.id);var late=window.farmAdResult;cancelTask('buffalo',0);late('earned');var next=waitForKind('work');ACT.rushVideo(next.id);var earn=window.farmAdResult;earn('earned');earn('earned')");
+ok(g("D.plots[1].st==='dry' && D.plots[2].st==='plowed' && !D.tasks.buffalo.length && D.gems===purse && D.stats.plowed===1"), 'late callback skips a replacement order and one earned ad finishes the targeted order once');
+g("D.yard={kg:300,moist:20,dryT:0};D.barn={kg:200,moist:24};var yard=waitForKind('yard');toBarn();toYard();ACT.rushGems(yard.id);ACT.rushConfirm(yard.id);var y2=waitForKind('yard');ACT.rushVideo(y2.id);farmAdResult('earned')");
+ok(g("yard.id!==y2.id && D.yard.moist===DRY_MIN && D.gems===purse"), 'a new drying-yard load cannot receive a reward for the old one');
+g("D.threshLots=[{kg:495,moist:25,at:gt+10000},{kg:990,moist:24,at:gt+50000}];var th=waitForKind('thresh');ACT.rushGems(th.id);ACT.rushConfirm(th.id);D.dryerLot={kg:100,at:gt+7000};var dr=waitForKind('dryer');ACT.rushVideo(dr.id);farmAdResult('earned');");
+ok(g("D.threshLots.length===1 && D.threshLots[0].at===gt+40000 && D.dryerLot===null && D.barn.kg===595"), 'station skips credit grain once and preserve the duration of following thresher batches');
+g("D.lvl=2;sellMill(100,gt);sellCoop(100,gt);sellCoop(50,gt);var mill=waitForKind('mill');var receipts=farmWaits(gt).filter(w=>w.location==='coop');var receipt=D.coop.pending[0];var cash=D.money;var payment=Math.round(D.mill.queue.value)+D.coop.pending[1].amt;ACT.rushVideo(mill.id);farmAdResult('earned');ACT.rushGems(receipts[1].id);ACT.rushConfirm(receipts[1].id);ACT.rushConfirm(receipts[1].id);save();D=loadSave()");
+ok(g("!D.mill.queue && D.money===cash+payment && D.coop.pending.length===1 && D.coop.pending[0].amt===receipt.amt"), 'mill and selected co-op receipt settle exactly once across reload');
 ok(!g('window.farmError'), 'no runtime error');
 if (fail) { console.log(fail + ' failed'); process.exit(1); }
 console.log('all passed');

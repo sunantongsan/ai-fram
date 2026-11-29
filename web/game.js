@@ -383,11 +383,15 @@ function economyTick(t) {
   ensureMarket(t);
   if (D.mill.queue && t >= D.mill.queue.at) finishMill(false);
   var pend = D.coop.pending;
-  for (var i = pend.length - 1; i >= 0; i--) if (t >= pend[i].at) {
-    var got = pay(pend[i].amt); pend.splice(i, 1);
-    if (!SIM_QUIET) fxCoins(L.coop, got);
-    onToast('สหกรณ์โอนค่าข้าว ' + baht(got), 'gold');
-  }
+  for (var i = pend.length - 1; i >= 0; i--) if (t >= pend[i].at) receiveCoop(i);
+}
+function receiveCoop(index) {
+  var sale = D.coop.pending[index];
+  if (!sale) return;
+  D.coop.pending.splice(index, 1);
+  var got = pay(sale.amt);
+  if (!SIM_QUIET) fxCoins(L.coop, got);
+  onToast('สหกรณ์โอนค่าข้าว ' + baht(got), 'gold');
 }
 
 // ---- src/03-sim.js ----
@@ -490,7 +494,7 @@ function finishJob(q, t, who) {
   gainXp(JOB[q.kind].xp);
   switch (q.kind) {
     case 'plow': p.st = 'plowed'; p.water = 80; D.stats.plowed++; break;
-    case 'plant': p.st = 'grow'; p.p = 0; p.water = Math.max(p.water, 70); p.weeds = 0; p.fert = 0; p.stress = 0; p.birds = 0; D.stats.planted++; break;
+    case 'plant': waitIds.delete(p); p.st = 'grow'; p.p = 0; p.water = Math.max(p.water, 70); p.weeds = 0; p.fert = 0; p.stress = 0; p.birds = 0; D.stats.planted++; break;
     case 'water': p.water = 100; break;
     case 'fert': p.fert = q.dung ? 0.15 : 0.25; break;
     case 'weed': p.weeds = 0; break;
@@ -666,6 +670,7 @@ function toYard() {
   var room = yardCapacity() - D.yard.kg, kg = Math.min(room, D.barn.kg);
   if (kg < 1) return 0;
   var y = D.yard, tot = y.kg + kg;
+  waitIds.delete(y);
   y.moist = (y.moist * y.kg + D.barn.moist * kg) / tot; y.kg = tot;
   D.barn.kg -= kg; if (D.barn.kg < 0.5) { D.barn.kg = 0; D.barn.moist = 0; }
   return kg;
@@ -739,12 +744,6 @@ function buyPlot(i) {
   if (!b || p.owned || D.lvl < b.lvl || !spend(b.cost)) return false;
   p.owned = true; p.st = 'dry'; gainXp(25); return true;
 }
-// Rewarded-ad speed-up: one third of the growing time.
-function boostGrowth(i, t) {
-  var p = D.plots[i]; if (p.st !== 'grow') return false;
-  p.p = Math.min(1, p.p + 1 / 3); if (p.p >= 1) { p.st = 'ripe'; p.ripeAt = t; }
-  return true;
-}
 
 // ---- src/035-work-clock.js ----
 // Clock times are wall-clock milliseconds. Hiring time extends the same shift.
@@ -787,6 +786,71 @@ function runWorkClock(t) {
   if (robotReady()) assignClockOrder('robot', jobs);
   if (robotReady('robot2')) assignClockOrder('robot2', jobs);
 }
+
+// ---- src/036-waits.js ----
+// A button belongs to one crop, production batch, sale or work order. Re-resolve
+// the live target after confirmation or an asynchronous rewarded video.
+var waitIds = new WeakMap(), nextWaitId = 1;
+function farmWaits(t) {
+  var waits = [];
+  function add(target, kind, location, arg, title, remaining, finish, worker) {
+    if (!(remaining > 0)) return;
+    if (!waitIds.has(target)) waitIds.set(target, nextWaitId++);
+    waits.push({ id: kind + '-' + waitIds.get(target), location: location, arg: arg,
+      title: title, remaining: remaining, cost: Math.ceil(remaining / 60000), finish: finish, worker: worker });
+  }
+  Object.keys(D.tasks).forEach(function (who) {
+    var q = D.tasks[who][0];
+    if (!q || canDoAtWork(q)) return;
+    var duration = jobTime(q.kind, q.plot, who);
+    var left = (duration - q.done) / workerSpeed(who, t);
+    if (who === 'farmer') left += Math.max(0, D.help.awayUntil - t);
+    if (W[who].job !== q) {
+      var dest = rowWork(q.kind) ? fieldPosition(q.plot, q.done / duration, q.kind) : plotCenter(q.plot);
+      left += 1000 * Math.hypot(dest.x - W[who].x, dest.y - W[who].y) / WALK;
+    }
+    add(q, 'work', 'plot', q.plot, workerName(who) + ' · ' + JOB[q.kind].name + ' แปลง ' + (q.plot + 1), left, function () {
+      D.tasks[who].shift();
+      W[who].job = null;
+      W[who].working = false;
+      finishJob(q, t, who);
+    }, who);
+  });
+  D.plots.forEach(function (p) {
+    if (p.st !== 'grow') return;
+    var left = (1 - p.p) * GROW_MS / (p.water > 25 ? 1 : 0.4);
+    add(p, 'crop', 'plot', p.id, 'รอข้าวสุก · แปลง ' + (p.id + 1), left, function () {
+      p.p = 1; p.st = 'ripe'; p.ripeAt = t;
+    });
+  });
+  var y = D.yard;
+  if (y.kg > 0 && y.moist > DRY_MIN) {
+    var dryTime = (Math.ceil(y.moist - DRY_MIN) * DRY_STEP_MS - y.dryT) / (D.drought ? 1.5 : 1);
+    add(y, 'yard', 'barn', null, 'ตากข้าว ' + fmt(y.kg) + ' กก.', Math.max(0, D.rain - t) + dryTime, function () {
+      y.moist = DRY_MIN; y.dryT = 0;
+    });
+  }
+  var thresh = D.threshLots[0];
+  if (thresh) add(thresh, 'thresh', 'barn', null, 'นวดข้าว ' + fmt(thresh.kg) + ' กก.', thresh.at - t, function () {
+    // Later loads move forward by exactly the time saved on the first load.
+    var saved = thresh.at - t;
+    D.threshLots.forEach(function (lot) { lot.at -= saved; });
+    finishGrainLots(t);
+  });
+  var dryer = D.dryerLot;
+  if (dryer) add(dryer, 'dryer', 'barn', null, 'อบข้าว ' + fmt(dryer.kg) + ' กก.', dryer.at - t, function () {
+    dryer.at = t; finishGrainLots(t);
+  });
+  var cart = D.mill.queue;
+  if (cart) add(cart, 'mill', 'mill', null, 'รอคิวโรงสี · ' + baht(cart.value), cart.at - t, function () { finishMill(true); });
+  D.coop.pending.forEach(function (sale) {
+    add(sale, 'coop', 'coop', null, 'รอสหกรณ์โอน ' + baht(sale.amt), sale.at - t, function () {
+      receiveCoop(D.coop.pending.indexOf(sale));
+    });
+  });
+  return waits;
+}
+function currentWait(id) { return farmWaits(now()).find(function (w) { return w.id === id; }); }
 
 // ---- src/04-art.js ----
 // Art: real pictures from web/assets/<name>.webp (or .png) replace the built-in placeholder drawings.
@@ -1688,6 +1752,7 @@ function hud(t) {
   $('coop-button').hidden = !coopOpen();
   $('xpfill').style.width = Math.min(100, D.xp / xpNeed(D.lvl) * 100) + '%';
   $('money').textContent = fmt(D.money);
+  $('gems').textContent = fmt(D.gems);
   var clock = $('work-clock'), minutes = Math.max(0, Math.ceil((D.clockUntil - t) / 60000));
   var label = minutes ? '⏱ ' + minutes + ' นาที' : '⏱ นาฬิกา';
   if (clock.textContent !== label) clock.textContent = label;
@@ -1724,13 +1789,14 @@ function goalText(t) {
 
 // ---- sheets ----
 function openSheet(view, arg) {
+  gemQuote = null;
   sheetView = view; sheetArg = arg; sheetHtml = '';
   selectedPlot = view === 'plot' ? arg : -1;
   $('sheet').classList.add('open');
   refreshSheet(true);
   try { if (window.FarmHaptics) window.FarmHaptics.tap('light'); } catch (e) {}
 }
-function closeSheet() { sheetView = null; selectedPlot = -1; $('sheet').classList.remove('open'); }
+function closeSheet() { gemQuote = null; sheetView = null; selectedPlot = -1; $('sheet').classList.remove('open'); }
 var nextSheetRefresh = 0;
 function refreshSheet(force) {
   if (!sheetView) return;
@@ -1831,7 +1897,27 @@ function stationCards(t) {
   }
   return body;
 }
+var gemQuote = null;
+function waitCard(w) {
+  var quote = gemQuote && gemQuote.id === w.id ? gemQuote : null;
+  var cost = quote ? Math.min(w.cost, quote.cost) : w.cost;
+  var buttons = quote ? btn('rushConfirm', w.id, 'ยืนยันใช้ ' + cost + ' เพชร', 'gold', D.gems < cost) +
+    btn('rushCancel', '', 'กลับ', '') : btn('rushGems', w.id, '💎 ' + cost + ' เพชร · เสร็จทันที', '', D.gems < cost) +
+    btn('rushVideo', w.id, (hasSaleVideo() ? '▶ ดูวิดีโอ' : '▶ วิดีโอจำลองบนเว็บ') + ' · เสร็จทันที', 'gold');
+  return '<div class="box wait-card"><b>' + w.title + '</b><p>เหลือประมาณ ' + secs(Math.ceil(w.remaining / 1000) * 1000) +
+    '</p><div class="row">' + buttons + '</div></div>';
+}
+function waitsAt(t, location, arg) {
+  return farmWaits(t).filter(function (w) { return w.location === location && (location !== 'plot' || w.arg === arg); }).map(waitCard).join('');
+}
 var VIEWS = {
+  waits: function (arg, t) {
+    var list = farmWaits(t);
+    return { title: '💎 เพชรและเวลางาน', body: '<p><b>มี ' + fmt(D.gems) + ' เพชร</b></p>' +
+      (list.length ? '<p class="note">เลือกงานที่จะเร่ง · ใช้ 1 เพชรต่อเวลาที่เหลือ 1 นาที เศษนาทีปัดขึ้น หรือดูวิดีโอให้จบ</p>' +
+        list.map(waitCard).join('') : '<p>ยังไม่มีงานที่ต้องรอ เมื่อสั่งงาน ปลูกข้าว หรือนำข้าวไปขาย เวลาจะขึ้นที่นี่</p>') +
+      btn('openClock', '', 'เปิดนาฬิกาทำงานอัตโนมัติ', '') };
+  },
   equipment: function (key, t) {
     var m = MACHINES[key];
     if (!m || !m.jobs || !D.up[key]) return null;
@@ -1850,7 +1936,7 @@ var VIEWS = {
       '<div class="talk"><img class="face" src="assets/tui_happy.webp" alt=""><p><b>เจ้าทุย:</b> มอออ~ (แตะตัวข้าเพื่อลูบหัวนะ ข้าจะทำงานเร็วขึ้น)</p></div>' +
       (ROBOT_LAUNCH_PROMO ? '<p class="note">🎁 ของขวัญผู้เล่นใหม่ ถึงเลเวล 3 รับเจ้าหัวมันช่วยทำนาฟรี</p>' : '') +
       '<p class="note">ไถ → ดำนา → ดูแลน้ำ → เกี่ยว → ตาก → ขายให้โรงสีหรือสหกรณ์ เก็บเงินขยายนา แล้วพาฟาร์มไปสู่ยุคไฮเทค!</p>' +
-      '<p class="note">ทุนเริ่มฟาร์ม 1,500 เงินฟาร์ม และ 100 เพชร • ใช้เพชรกับนาฬิกาทำงานได้</p>' +
+      '<p class="note">ทุนเริ่มฟาร์ม 1,500 เงินฟาร์ม และ 100 เพชร • แตะปุ่มเพชรข้างเงินเพื่อดูเวลางานและเลือกเร่งได้</p>' +
       btn('start', '', '🌱 เริ่มทำนา', 'green big') };
   },
   welcome: function (r) {
@@ -1922,7 +2008,7 @@ var VIEWS = {
     if (machineActions) body += '<h4>สั่งเครื่องจักรลงแปลง</h4><div class="row">' + machineActions + '</div>';
     var reasons = acts.map(function (k) { return canDo(k, p); }).filter(function (x) { return x && x !== 'สั่งงานนี้ไว้แล้ว' && x !== 'น้ำเต็มแล้ว' && x !== 'ใส่ปุ๋ยรอบนี้แล้ว'; });
     if (reasons.length) body += '<p class="note warn">' + reasons[0] + '</p>';
-    if (p.st === 'grow') body += '<div class="row">' + btn('adGrow', i, '▶️ ดูวิดีโอ เร่งข้าวโต', 'gold') + '</div>';
+    body = waitsAt(t, 'plot', i) + body;
     body += queueHtml(t) + expansionCard(p) + facilityCard('field', i);
     return { title: '🌾 แปลงนาที่ ' + (i + 1) + ' · ' + plotRai(p) + ' ไร่', body: body };
   },
@@ -1932,7 +2018,7 @@ var VIEWS = {
       btn('toYard', '', '☀️ ย้ายไปตาก', '', b.kg < 1 || y.kg >= yardCapacity()) + '</div>' +
       '<div class="box"><b>☀️ ลานตาก</b><p class="big">' + fmt(y.kg) + ' กก.</p><p class="note">ความชื้น ' + (y.kg ? Math.round(y.moist) + '%' : '-') + ' · จุได้ ' + fmt(yardCapacity()) + '</p>' +
       btn('toBarn', '', '🏚️ เก็บเข้ายุ้ง', D.rainWarn ? 'gold' : '', y.kg < 1) + '</div></div>';
-    if (y.kg > 0 && y.moist > DRY_MIN) body += '<div class="row">' + btn('adDry', '', '▶️ ดูวิดีโอ ตากแห้งทันที', 'gold') + '</div>';
+    body = waitsAt(t, 'barn') + body;
     body += '<p class="note">ข้าวที่ความชื้นเกิน 15% โดนหักราคา 2% ต่อ 1% · ฝนตกใส่ลานตากความชื้นเพิ่ม · หนูและมอดกินข้าวในยุ้งวันละ ' + (barnLossRate() * 100) + '%</p>';
     return { title: '🌾 ยุ้งฉาง & ลานตาก', body: body + stationCards(t) + facilityCard('barn') + facilityCard('yard') };
   },
@@ -1942,7 +2028,7 @@ var VIEWS = {
     body += '<p class="note">พรุ่งนี้: ' + (D.market.peek ? '<b>฿' + D.market.tomorrow.toFixed(2) + '</b>' : '??? ') + ' · ความสัมพันธ์เถ้าแก่ +' + Math.min(5, D.mill.rel * 0.05).toFixed(1) + '% · ' + (harvestSeason() ? 'หน้าเกี่ยว คิวยาว!' : 'คิวปกติ') + '</p>';
     if (!D.market.peek) body += '<div class="row">' + btn('adPeek', '', '▶️ ดูวิดีโอ แอบดูราคาพรุ่งนี้', 'gold') + '</div>';
     if (q) {
-      body += '<div class="box"><b>🛒 เกวียนรอคิวหน้าโรงสี</b><p>' + fmt(q.kg) + ' กก. → ' + baht(q.value) + (q.video ? ' (รวมโบนัส ×' + SALE_VIDEO.multiplier + ')' : '') + '</p>' + bar((1 - (q.at - t) / (q.at - q.from)) * 100, '#ffb428') + '<p class="note">อีก ' + secs(q.at - t) + '</p>' + btn('adSkip', '', '▶️ ดูวิดีโอ แซงคิว', 'gold') + '</div>';
+      body += '<div class="box"><b>🛒 เกวียนรอคิวหน้าโรงสี</b><p>' + fmt(q.kg) + ' กก. → ' + baht(q.value) + (q.video ? ' (รวมโบนัส ×' + SALE_VIDEO.multiplier + ')' : '') + '</p>' + bar((1 - (q.at - t) / (q.at - q.from)) * 100, '#ffb428') + '</div>' + waitsAt(t, 'mill');
     } else if (kg >= 1) {
       body += '<p>ข้าวในยุ้ง ' + fmt(kg) + ' กก. ความชื้น ' + Math.round(D.barn.moist) + '% ' + (D.barn.moist > 15 ? '<span class="tag red">หัก ' + Math.round((1 - moistFactor(D.barn.moist)) * 100) + '%</span>' : '<span class="tag green">ไม่โดนหัก</span>') + '</p>';
       body += '<div class="row">' + [0.25, 0.5, 1].map(function (f) { var k = Math.floor(kg * f); return btn('sellMill', f, 'ขาย ' + (f === 1 ? 'ทั้งหมด' : f * 100 + '%') + '<small>' + fmt(k) + ' กก. ≈ ' + baht(millQuote(k)) + '</small>', 'green', k < 1); }).join('') + '</div>';
@@ -1958,7 +2044,7 @@ var VIEWS = {
     var body = '<p>ราคาประกัน <b class="big">฿' + COOP_PRICE.toFixed(2) + '</b> /กก. <span class="note">(ได้เงินพรุ่งนี้)</span></p>';
     if (kg >= 1) body += '<div class="row">' + [0.5, 1].map(function (f) { var k = Math.floor(kg * f); return btn('sellCoop', f, 'ขาย ' + (f === 1 ? 'ทั้งหมด' : '50%') + '<small>' + fmt(k) + ' กก. ≈ ' + baht(coopQuote(k)) + '</small>', 'green', k < 1); }).join('') + '</div>';
     body += videoSaleButton('coop');
-    if (D.coop.pending.length) body += '<p class="note">รอโอน: ' + D.coop.pending.map(function (p) { return baht(p.amt) + (p.video ? ' รวมโบนัส ×' + SALE_VIDEO.multiplier : '') + ' (อีก ' + secs(p.at - t) + ')'; }).join(', ') + '</p>';
+    body += waitsAt(t, 'coop');
     body += '<div class="box"><b>💳 เงินกู้สหกรณ์</b>';
     if (L2) {
       var late = D.day > L2.dueDay;
@@ -2032,11 +2118,36 @@ function queueHtml(t, only) {
       return JOB[x.kind].name + ' แปลง ' + (x.plot + 1) + (k === 0 ? ' (' + pct + '%)' : '') + ' <a data-act="cancel" data-arg="' + who + ':' + k + '">✕</a>';
     }).join(' → ') + '</p>';
   });
+  if (only) out += farmWaits(t).filter(function (w) { return w.worker === only; }).map(waitCard).join('');
   if (t < D.help.awayUntil) out += '<p class="note warn">ลุงมีไปช่วยเพื่อนบ้าน กลับในอีก ' + secs(D.help.awayUntil - t) + '</p>';
   return out;
 }
 
 var ACT = {
+  rushGems: function (id) {
+    var w = currentWait(id);
+    if (w && D.gems >= w.cost) gemQuote = { id: id, cost: w.cost };
+  },
+  rushCancel: function () { gemQuote = null; },
+  rushConfirm: function (id) {
+    var w = currentWait(id), quote = gemQuote;
+    gemQuote = null;
+    if (!w || !quote || quote.id !== id) return;
+    var cost = Math.min(w.cost, quote.cost);
+    if (D.gems < cost) return;
+    D.gems -= cost;
+    w.finish(); save(); hud(now());
+    toast(w.title + ' เสร็จแล้ว · ใช้ ' + cost + ' เพชร', 'green');
+  },
+  rushVideo: function (id) {
+    if (!currentWait(id)) return;
+    gemQuote = null;
+    watchAd(function () {
+      var w = currentWait(id);
+      if (!w) { toast('งานเดิมจบหรือเปลี่ยนไปแล้ว', 'green'); return; }
+      w.finish(); hud(now()); toast(w.title + ' เสร็จแล้ว', 'green');
+    });
+  },
   expand: function (arg) {
     var parts = arg.split(':');
     if (expandPlot(+parts[0], +parts[1])) { save(); toast('ขยายแปลงเป็น ' + parts[1] + ' ไร่แล้ว', 'green'); }
@@ -2110,10 +2221,7 @@ var ACT = {
   sellMill: function (f) { if (sellMill(Math.floor(D.barn.kg * +f), now())) toast('เกวียนออกไปต่อคิวโรงสีแล้ว', 'green'); else toast('มีเกวียนรอคิวอยู่แล้ว', 'red'); },
   sellCoop: function (f) { if (sellCoop(Math.floor(D.barn.kg * +f), now())) toast('ขายสหกรณ์แล้ว ได้เงินพรุ่งนี้', 'green'); },
   repay: function () { var p = repayLoan(D.money); if (p) toast('จ่ายหนี้ ' + baht(p), 'green'); },
-  adGrow: function (i) { watchAd(function () { if (boostGrowth(+i, now())) toast('ข้าวโตเร็วขึ้น!', 'gold'); }); },
-  adDry: function () { watchAd(function () { D.yard.moist = DRY_MIN; toast('ข้าวแห้งพร้อมขาย!', 'gold'); }); },
   adPeek: function () { watchAd(function () { D.market.peek = true; }); },
-  adSkip: function () { watchAd(function () { finishMill(true); }); },
   adLoan: function () { watchAd(function () { if (takeLoan(loanLimit())) toast('สหกรณ์อนุมัติเงินกู้ ' + baht(D.coop.loan.amt), 'gold'); }); },
   adExtend: function () { watchAd(function () { if (extendLoan()) toast('ผ่อนผันหนี้ +1 วัน', 'gold'); }); },
   adWelcome: function () { watchAd(function () { D.inv.dung += 2; toast('ได้ปุ๋ยคอก +2', 'gold'); closeSheet(); }); },
@@ -2218,6 +2326,7 @@ function boot() {
   var down = null;
   cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
+  $('gem-wallet').addEventListener('click', function () { openSheet('waits'); });
   $('work-clock').addEventListener('click', function () { openSheet('clock'); });
   $('goal').addEventListener('click', openLessonTarget);
   $('lvl').addEventListener('click', function () { if (D.levelNotice) openLevelNotice(); else openSheet('phases'); });

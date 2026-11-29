@@ -97,7 +97,7 @@ function finishJob(q, t, who) {
   gainXp(JOB[q.kind].xp);
   switch (q.kind) {
     case 'plow': p.st = 'plowed'; p.water = 80; D.stats.plowed++; break;
-    case 'plant': p.st = 'grow'; p.p = 0; p.water = Math.max(p.water, 70); p.weeds = 0; p.fert = 0; p.stress = 0; p.birds = 0; D.stats.planted++; break;
+    case 'plant': waitIds.delete(p); p.st = 'grow'; p.p = 0; p.water = Math.max(p.water, 70); p.weeds = 0; p.fert = 0; p.stress = 0; p.birds = 0; D.stats.planted++; break;
     case 'water': p.water = 100; break;
     case 'fert': p.fert = q.dung ? 0.15 : 0.25; break;
     case 'weed': p.weeds = 0; break;
@@ -273,6 +273,7 @@ function toYard() {
   var room = yardCapacity() - D.yard.kg, kg = Math.min(room, D.barn.kg);
   if (kg < 1) return 0;
   var y = D.yard, tot = y.kg + kg;
+  waitIds.delete(y);
   y.moist = (y.moist * y.kg + D.barn.moist * kg) / tot; y.kg = tot;
   D.barn.kg -= kg; if (D.barn.kg < 0.5) { D.barn.kg = 0; D.barn.moist = 0; }
   return kg;
@@ -345,10 +346,4 @@ function buyPlot(i) {
   var b = PLOT_BUY[i], p = D.plots[i];
   if (!b || p.owned || D.lvl < b.lvl || !spend(b.cost)) return false;
   p.owned = true; p.st = 'dry'; gainXp(25); return true;
-}
-// Rewarded-ad speed-up: one third of the growing time.
-function boostGrowth(i, t) {
-  var p = D.plots[i]; if (p.st !== 'grow') return false;
-  p.p = Math.min(1, p.p + 1 / 3); if (p.p >= 1) { p.st = 'ripe'; p.ripeAt = t; }
-  return true;
 }
