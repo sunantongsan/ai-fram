@@ -12,17 +12,19 @@ function toast(text, kind) {
 }
 onToast = toast;
 onLevelUp = function (lvl, robotGift) {
-  var un = pendingLevel ? pendingLevel.un.slice() : [];
-  if (robotGift) un.push('🎁 ได้รับเจ้าหัวมันฟรี! แตะแปลงนาแล้วเลือกให้หุ่นช่วยทำงาน');
-  else if (lvl === UPGRADES.robot.lvl && !D.up.robot) un.push('🤖 ซื้อเจ้าหัวมันที่บ้านลุงมี ' + baht(UPGRADES.robot.price));
-  if (lvl === 2) un.push('🤝 สหกรณ์การเกษตร (ขายราคาประกัน · เงินกู้ · ของราคาสมาชิก)', '🪧 ซื้อที่นาไร่ที่ 4', '⚙️ คันไถใหม่ · 🔪 เคียวคม · 🎎 หุ่นไล่กา');
-  if (lvl === 3) un.push('🐈 แมวเฝ้ายุ้ง', '🪧 ซื้อที่นาไร่ที่ 5');
-  if (lvl === 4) un.push('🚿 เครื่องสูบน้ำ', '🪧 ซื้อที่นาไร่ที่ 6');
-  NEXT_ERA.forEach(function (e) { if (e.lvl === lvl) un.push(e.icon + ' ' + e.name + ' (เร็ว ๆ นี้)'); });
-  pendingLevel = { lvl: lvl, un: un };
-  if (!SIM_QUIET) fxConfetti();
+  var prev = D.levelNotice;
+  D.levelNotice = { from: prev ? prev.from : lvl, lvl: lvl, gift: robotGift || !!(prev && prev.gift) };
+  if (!SIM_QUIET) {
+    fxConfetti();
+    if (sheetView) toast('เลเวล ' + lvl + '! แตะดาวเลเวลเพื่อดูของที่ปลดล็อก', 'gold');
+  }
 };
-var pendingLevel = null;
+function openLevelNotice() {
+  if (D.levelNotice) openSheet('level');
+}
+function acknowledgeLevel() {
+  if (sheetView === 'level') { D.levelNotice = null; save(); }
+}
 
 // ---- rewarded ads ----
 // Android: the app's FarmAds bridge shows an AdMob rewarded video. Browser builds simulate one.
@@ -53,7 +55,11 @@ function hud(t) {
   $('day').textContent = (nightAmount(t) > 0.5 ? '🌙 ' : '') + 'วันที่ ' + (D.day + 1) + ' · ' + SEASON_NAME[s] + (t < D.rain ? ' · 🌧️' : D.drought ? ' · ☀️แล้ง' : '');
   var tm = DAY_MS - ((t - D.start) % DAY_MS);
   $('price').textContent = 'โรงสี ฿' + millPrice().toFixed(2) + '  ⏱' + Math.floor(tm / 60000) + ':' + ('0' + Math.floor(tm / 1000) % 60).slice(-2);
-  $('goal').textContent = goalText(t);
+  var lesson = farmLesson(), goal = $('goal');
+  var message = lesson ? 'ลุงมีสอนทำนา ' + lesson.number + '/6 · ' + lesson.text + ' ›' : goalText(t);
+  if (goal.textContent !== message) goal.textContent = message;
+  goal.disabled = !lesson;
+  $('lvl').classList.toggle('unread', !!D.levelNotice);
   $('news-dot').hidden = !D.news.length || D.seen.news === D.news[0].text;
 }
 function goalText(t) {
@@ -83,12 +89,19 @@ function openSheet(view, arg) {
 function closeSheet() { sheetView = null; selectedPlot = -1; $('sheet').classList.remove('open'); }
 function refreshSheet(force) {
   if (!sheetView) return;
+  activeLesson = farmLesson();
   var r = VIEWS[sheetView](sheetArg, now());
+  var lesson = activeLesson;
+  activeLesson = null;
   if (!r) { closeSheet(); return; }
-  var html = '<div class="sh-head"><b>' + r.title + '</b><button class="x" data-act="close">✕</button></div><div class="sh-body">' + r.body + '</div>';
+  var hint = lesson && lesson.view === sheetView && (sheetView !== 'plot' || lesson.arg === sheetArg)
+    ? '<p class="lesson-line"><b>ลุงมีสอนทำนา ' + lesson.number + '/6</b> · ' + lesson.text + '</p>' : '';
+  var html = '<div class="sh-head"><b>' + r.title + '</b><button class="x" data-act="close">✕</button></div><div class="sh-body">' + hint + r.body + '</div>';
   if (force || html !== sheetHtml) { sheetHtml = html; $('sheet').innerHTML = html; }
 }
+var activeLesson = null;
 function btn(act, arg, text, cls, disabled) {
+  if (!disabled && lessonMatches(activeLesson, act, arg)) cls = (cls || '') + ' lesson-target';
   return '<button class="btn ' + (cls || '') + '" data-act="' + act + '" data-arg="' + (arg === undefined ? '' : arg) + '"' + (disabled ? ' disabled' : '') + '>' + text + '</button>';
 }
 function bar(pct, color) { return '<div class="bar"><i style="width:' + clamp(pct, 0, 100) + '%;background:' + (color || '#4fbf33') + '"></i></div>'; }
@@ -113,8 +126,13 @@ var VIEWS = {
       (r.dung > 0 ? '<p>🟤 เจ้าทุยทำปุ๋ยคอกได้ +' + r.dung + ' กระสอบ</p>' : '<p class="note">เจ้าทุยทำปุ๋ยคอกให้ทุก 15 นาที</p>') +
       '<div class="row">' + btn('close', '', 'รับ', '') + btn('adWelcome', '', '▶️ ดูวิดีโอ รับปุ๋ยคอก +2', 'gold') + '</div>' };
   },
-  level: function (r) {
-    return { title: '⭐ เลเวล ' + r.lvl + '!', body: (r.un.length ? '<p>ปลดล็อกแล้ว:</p><ul>' + r.un.map(function (u) { return '<li>' + u + '</li>'; }).join('') + '</ul>' : '<p>เก่งมาก! ทำนาต่อไปนะ</p>') + btn('close', '', 'เยี่ยม!', 'green big') };
+  level: function () {
+    var n = D.levelNotice;
+    if (!n) return null;
+    var catalog = unlocksFor(n.from, n.lvl, n.gift);
+    var body = catalog.un.length ? '<p>ปลดล็อกแล้ว</p><ul>' + catalog.un.map(function (u) { return '<li>' + u + '</li>'; }).join('') + '</ul>' : '<p>เก่งมาก! เก็บประสบการณ์จากการทำนาต่อได้เลย</p>';
+    body += '<div class="row">' + catalog.links.map(function (l, i) { return btn('visitUnlock', i, l.title, 'gold'); }).join('') + '</div>';
+    return { title: '⭐ เลเวล ' + n.lvl + '!', body: body + btn('close', '', 'เยี่ยม!', 'green big') };
   },
   plot: function (i, t) {
     var p = D.plots[i];
@@ -245,7 +263,13 @@ function queueHtml(t, only) {
 var ACT = {
   fieldHand: function (who) { if (who === 'farmer' || (isRobot(who) && robotReady(who))) D.fieldHand = who; },
   useRobot: function (who) { who = who || 'robot'; if (!isRobot(who) || !robotReady(who)) return; D.fieldHand = who; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
-  close: function () { closeSheet(); if (pendingLevel) { var p = pendingLevel; pendingLevel = null; openSheet('level', p); } },
+  close: function () { if (sheetView === 'intro') D.intro = true; acknowledgeLevel(); closeSheet(); openLevelNotice(); },
+  visitUnlock: function (index) {
+    var n = D.levelNotice;
+    if (!n) return;
+    var l = unlocksFor(n.from, n.lvl, n.gift).links[Number(index)];
+    if (l) { acknowledgeLevel(); openSheet(l.view, l.arg); }
+  },
   start: function () { D.intro = true; save(); closeSheet(); },
   job: function (a) { var s = a.split(':'), why = order(s[0], +s[1], D.fieldHand); if (why) toast(why, 'red'); else { toast('สั่งงาน: ' + JOB[s[0]].name, 'green'); save(); } },
   cancel: function (a) { var s = a.split(':'); cancelTask(s[0], +s[1]); },
@@ -255,7 +279,7 @@ var ACT = {
   upg: function (k) { if (buyUpgrade(k)) toast('ได้ ' + UPGRADES[k].name + '!', 'gold'); },
   help: function () { if (callNeighbours(now())) toast('เพื่อนบ้านมาลงแขก งานเร็ว x3!', 'green'); },
   toYard: function () { var k = toYard(); if (k) toast('ย้ายข้าว ' + fmt(k) + ' กก. ไปตาก', 'green'); },
-  toBarn: function () { var k = toBarn(); if (k) toast('เก็บข้าว ' + fmt(k) + ' กก. เข้ายุ้ง', 'green'); },
+  toBarn: function () { var k = toBarn(); if (k) { D.seen.lessonDried = true; toast('เก็บข้าว ' + fmt(k) + ' กก. เข้ายุ้ง', 'green'); } },
   sellMill: function (f) { if (sellMill(Math.floor(D.barn.kg * +f), now())) toast('เกวียนออกไปต่อคิวโรงสีแล้ว', 'green'); else toast('มีเกวียนรอคิวอยู่แล้ว', 'red'); },
   sellCoop: function (f) { if (sellCoop(Math.floor(D.barn.kg * +f), now())) toast('ขายสหกรณ์แล้ว ได้เงินพรุ่งนี้', 'green'); },
   repay: function () { var p = repayLoan(D.money); if (p) toast('จ่ายหนี้ ' + baht(p), 'green'); },

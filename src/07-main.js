@@ -46,7 +46,7 @@ function frame(ts) {
     render(t, dt, selectedPlot);
     hud(t);
     if (sheetView) refreshSheet(false);
-    if (pendingLevel && !sheetView) { var lv = pendingLevel; pendingLevel = null; openSheet('level', lv); }
+    if (!sheetView) openLevelNotice();
     if (t - lastSave > 5000) { lastSave = t; save(); }
   } catch (e) { window.farmError = String(e && e.stack || e); console.error(e); }
 }
@@ -72,6 +72,8 @@ function boot() {
   var down = null;
   cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
+  $('goal').addEventListener('click', openLessonTarget);
+  $('lvl').addEventListener('click', openLevelNotice);
   $('sheet').addEventListener('click', onSheetClick);
   document.querySelectorAll('#dock [data-open]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-open'); if (sheetView === v) closeSheet(); else openSheet(v); }); });
   if (!D.intro) openSheet('intro');
