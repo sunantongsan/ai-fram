@@ -128,6 +128,28 @@ g("ROBOT_LAUNCH_PROMO=true;D=freshSave();gainXp(xpNeed(1)+xpNeed(2));save();boot
 ok(g("sheetView==='level' && D.levelNotice.from===2 && D.levelNotice.lvl===3 && sheetHtml.includes(baht(UPGRADES.plow.price)) && sheetHtml.includes(baht(PLOT_BUY[4].cost)) && sheetHtml.includes('ได้รับเจ้าหัวมันฟรี')"), 'multiple level unlocks retain accurate item prices and can be read after restart');
 g("ACT.visitUnlock(unlocksFor(2,3,true).links.findIndex(l=>l.view==='plot' && l.arg===4))");
 ok(g("sheetView==='plot' && sheetArg===4 && !D.levelNotice && !D.plots[4].owned"), 'unlock shortcut opens the correct purchase screen without spending');
+g("D=freshSave();D.lvl=3;D.up.robot=2;D.plots[1].st='ripe';D.plots[2].st='plowed';delete D.gems;delete D.clockFrom;delete D.clockUntil;save();boot()");
+ok(g("D.gems===0 && D.clockUntil===0 && !buyClockTime(now())"), 'old farms start with an idle clock and cannot overspend');
+g("window.FarmAds={showRewarded:function(){}};ACT.clockAd();farmAdResult('closed');ACT.clockAd();farmAdResult('unavailable')");
+ok(g("D.clockUntil===0"), 'dismissed or unavailable video grants no time');
+g("ACT.clockAd();farmAdResult('earned');var videoEnd=D.clockUntil;ACT.clockAd();farmAdResult('earned')");
+ok(g("videoEnd===now()+15*60000 && D.clockUntil===videoEnd+15*60000"), 'earned videos add fifteen minutes and extend an active shift');
+g("D.gems=100;openSheet('clock');ACT.clockOffer();ACT.clockBuy();ACT.clockBuy()");
+ok(g("D.gems===0 && D.clockUntil===videoEnd+45*60000"), 'confirmed gem purchase extends time once');
+g("runWorkClock(now())");
+ok(g("D.tasks.buffalo[0].kind==='plow' && D.tasks.farmer[0].kind==='harvest' && D.tasks.robot[0].kind==='plant' && !D.tasks.robot2.length && D.inv.seed===2"), 'workers split jobs across owned plots and reserve materials once');
+g("var reserved=D.inv.seed;runWorkClock(now()+3000)");
+ok(g("D.inv.seed===reserved && D.tasks.farmer.length===1 && D.tasks.robot.length===1"), 'automatic orders preserve existing queues');
+g("D=freshSave();D.clockFrom=now()-2000;D.clockUntil=now();runWorkClock(now())");
+ok(g("!D.tasks.buffalo.length"), 'no new jobs at expiry');
+g("extendWorkClock(1,now());save();boot();var startTime=now()");
+clock += 24000; g("boot()");
+ok(g("D.clockUntil===startTime+60000 && D.tasks.buffalo.length===1 && D.tasks.buffalo[0].done>0"), 'short offline shifts progress and keep their expiry across restart');
+g("D=freshSave();D.clockFrom=now();D.clockUntil=now()+60000;var longStart=now();");
+clock += 9*3600000; g("catchUp(longStart,now())");
+ok(g("D.stats.plowed>0 && D.stats.plowed<=2 && now()>D.clockUntil"), 'a short shift is simulated before expiration during a long absence');
+g("D=freshSave();D.plots[0].st='plowed';D.inv.seed=0;D.money=900;var m=D.money;extendWorkClock(1,now());runWorkClock(now())");
+ok(g("D.money===m && !D.tasks.farmer.length && !D.plots[3].owned && !D.tasks.robot.length"), 'no automatic purchases or locked helpers');
 ok(!g('window.farmError'), 'no runtime error');
 if (fail) { console.log(fail + ' failed'); process.exit(1); }
 console.log('all passed');

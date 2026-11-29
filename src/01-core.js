@@ -56,7 +56,7 @@ function newPlot(i) { return { id: i, owned: i < 3, st: 'dry', p: 0, water: 0, w
 function freshSave() {
   var t = now();
   return {
-    v: 1, start: t, last: t, money: 1500, xp: 0, lvl: 1,
+    v: 1, start: t, last: t, money: 1500, gems: 0, clockFrom: 0, clockUntil: 0, xp: 0, lvl: 1,
     inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },

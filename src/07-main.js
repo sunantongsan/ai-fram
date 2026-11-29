@@ -53,6 +53,7 @@ function frame(ts) {
 
 function boot() {
   D = loadSave();
+  nextClockOrder = 0;
   if (grantRobotReward()) addNews('ของขวัญเลเวล 3! เจ้าหัวมันมาช่วยลงแปลงแล้ว', '🎁');
   ['robot', 'robot2'].forEach(function (who) {
     if (robotReady(who)) return;
@@ -63,7 +64,7 @@ function boot() {
   if (!D.market) { D.day = dayIndex(t) - 1; ensureMarket(t); addNews('ยินดีต้อนรับสู่หมู่บ้าน! ราคาข้าวที่โรงสีเปลี่ยนทุกวัน ดูข่าวก่อนขายนะ', '🌾'); }
   Object.keys(W).forEach(function (k) { W[k].x = L.home[k].x; W[k].y = L.home[k].y; });
   var away = t - (D.last || t), report = null;
-  if (away > 60000) report = catchUp(D.last, t);
+  if (away > 60000 || (away > 0 && D.clockUntil > D.last)) report = catchUp(D.last, t);
   else ensureMarket(t);
   save();
   cv = $('world'); g = cv.getContext('2d');
@@ -72,19 +73,25 @@ function boot() {
   var down = null;
   cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
+  $('work-clock').addEventListener('click', function () { openSheet('clock'); });
   $('goal').addEventListener('click', openLessonTarget);
   $('lvl').addEventListener('click', openLevelNotice);
   $('sheet').addEventListener('click', onSheetClick);
   document.querySelectorAll('#dock [data-open]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-open'); if (sheetView === v) closeSheet(); else openSheet(v); }); });
   if (!D.intro) openSheet('intro');
   else if (report && report.ms > 300000) openSheet('welcome', report);
-  window.farmPause = function () { paused = true; save(); };
+  window.farmPause = function () { if (!paused) { paused = true; save(); } };
   window.farmBack = function () { if (sheetView) closeSheet(); };
+  function resumeFarm() {
+    if (!paused || document.hidden) return;
+    var t = now();
+    if (t - D.last > 60000 || (t > D.last && D.clockUntil > D.last)) catchUp(D.last, t);
+    paused = false; lastFrame = 0; save();
+  }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { paused = true; save(); }
-    else { var t2 = now(); if (t2 - D.last > 60000) catchUp(D.last, t2); paused = false; lastFrame = 0; }
+    if (document.hidden) window.farmPause(); else resumeFarm();
   });
-  window.addEventListener('focus', function () { paused = false; });
+  window.addEventListener('focus', resumeFarm);
   window.farmReady = true;
   requestAnimationFrame(frame);
 }

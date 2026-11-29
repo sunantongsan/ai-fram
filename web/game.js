@@ -58,7 +58,7 @@ function newPlot(i) { return { id: i, owned: i < 3, st: 'dry', p: 0, water: 0, w
 function freshSave() {
   var t = now();
   return {
-    v: 1, start: t, last: t, money: 1500, xp: 0, lvl: 1,
+    v: 1, start: t, last: t, money: 1500, gems: 0, clockFrom: 0, clockUntil: 0, xp: 0, lvl: 1,
     inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
@@ -546,6 +546,7 @@ function tick(t, dt) {
   weatherTick(t);
   for (var i = 0; i < D.plots.length; i++) plotTick(D.plots[i], t, dt);
   fieldEvents(t, dt);
+  runWorkClock(t);
   workerTick('farmer', t, dt);
   workerTick('buffalo', t, dt);
   if (robotReady()) workerTick('robot', t, dt);
@@ -556,10 +557,23 @@ function tick(t, dt) {
 
 // Simulate time spent away in 1-second steps (same rules as live play).
 function catchUp(from, to) {
-  var span = Math.min(to - from, OFFLINE_CAP), t = to - span;
+  var span = Math.min(to - from, OFFLINE_CAP);
+  // For a long absence keep the paid/earned shift at the start of the gap,
+  // then simulate the most recent farm time with the remaining offline budget.
+  var shiftStart = Math.max(from, D.clockFrom);
+  var shiftMs = Math.min(span, Math.max(0, Math.min(to, D.clockUntil) - shiftStart));
   var before = { barn: D.barn.kg, xp: D.xp, lvl: D.lvl, dung: D.inv.dung, money: D.money };
   var quiet = onToast; onToast = function () {}; SIM_QUIET = true;
-  try { while (t < to) { var dt = Math.min(1000, to - t); t += dt; tick(t, dt); } }
+  function simulate(start, end) {
+    for (var t = start; t < end;) { var dt = Math.min(1000, end - t); t += dt; tick(t, dt); }
+  }
+  nextClockOrder = 0;
+  try {
+    if (to - from > OFFLINE_CAP && shiftMs > 0) {
+      simulate(shiftStart, shiftStart + shiftMs);
+      simulate(Math.max(shiftStart + shiftMs, to - (span - shiftMs)), to);
+    } else simulate(to - span, to);
+  }
   finally { onToast = quiet; SIM_QUIET = false; }
   return { ms: span, barn: D.barn.kg - before.barn, dung: D.inv.dung - before.dung, money: D.money - before.money };
 }
@@ -580,6 +594,47 @@ function boostGrowth(i, t) {
   var p = D.plots[i]; if (p.st !== 'grow') return false;
   p.p = Math.min(1, p.p + 1 / 3); if (p.p >= 1) { p.st = 'ripe'; p.ripeAt = t; }
   return true;
+}
+
+// ---- src/035-work-clock.js ----
+// Clock times are wall-clock milliseconds. Hiring time extends the same shift.
+var WORK_CLOCK = { videoMinutes: 15, gemMinutes: 30, gemPrice: 100 };
+var nextClockOrder = 0;
+
+function extendWorkClock(minutes, t) {
+  if (D.clockUntil <= t) D.clockFrom = t;
+  D.clockUntil = Math.max(t, D.clockUntil) + minutes * 60000;
+  nextClockOrder = 0;
+}
+function buyClockTime(t) {
+  if (D.gems < WORK_CLOCK.gemPrice) return false;
+  D.gems -= WORK_CLOCK.gemPrice;
+  extendWorkClock(WORK_CLOCK.gemMinutes, t);
+  return true;
+}
+function availableClockPlot(kind, p) {
+  if (!p.owned || (kind === 'water' && p.water >= 45)) return false;
+  // Leave all manually queued work and reserved supplies alone.
+  for (var who in D.tasks) {
+    if (D.tasks[who].some(function (job) { return job.plot === p.id; })) return false;
+  }
+  return !canDo(kind, p);
+}
+function assignClockOrder(who, kinds) {
+  if (D.tasks[who].length) return;
+  for (var kind of kinds) {
+    var p = D.plots.find(function (plot) { return availableClockPlot(kind, plot); });
+    if (p) { order(kind, p.id, who); return; }
+  }
+}
+function runWorkClock(t) {
+  if (t < D.clockFrom || t >= D.clockUntil || t < nextClockOrder) return;
+  nextClockOrder = t + 1000;
+  assignClockOrder('buffalo', ['plow']);
+  var jobs = ['harvest', 'water', 'plant', 'weed', 'fert'];
+  if (t >= D.help.awayUntil) assignClockOrder('farmer', jobs);
+  if (robotReady()) assignClockOrder('robot', jobs);
+  if (robotReady('robot2')) assignClockOrder('robot2', jobs);
 }
 
 // ---- src/04-art.js ----
@@ -1390,6 +1445,9 @@ function hud(t) {
   $('lvl').textContent = D.lvl;
   $('xpfill').style.width = Math.min(100, D.xp / xpNeed(D.lvl) * 100) + '%';
   $('money').textContent = fmt(D.money);
+  var clock = $('work-clock'), minutes = Math.max(0, Math.ceil((D.clockUntil - t) / 60000));
+  var label = minutes ? '⏱ ' + minutes + ' นาที' : '⏱ นาฬิกา';
+  if (clock.textContent !== label) clock.textContent = label;
   $('inv-seed').textContent = D.inv.seed; $('inv-fert').textContent = D.inv.fert; $('inv-dung').textContent = D.inv.dung;
   var s = seasonOf(D.day);
   $('day').textContent = (nightAmount(t) > 0.5 ? '🌙 ' : '') + 'วันที่ ' + (D.day + 1) + ' · ' + SEASON_NAME[s] + (t < D.rain ? ' · 🌧️' : D.drought ? ' · ☀️แล้ง' : '');
@@ -1553,9 +1611,24 @@ var VIEWS = {
     body += '<p class="note">ยอดขายผ่านสหกรณ์ปีนี้ ' + baht(D.coop.yearSales) + ' → ปันผลปลายปี 3%</p>';
     return { title: '🤝 สหกรณ์การเกษตร', body: body };
   },
+  clock: function (arg, t) {
+    var left = Math.max(0, D.clockUntil - t);
+    var body = '<p><b>' + (left ? 'เหลือเวลา ' + secs(left) : 'พร้อมเริ่มงาน') + '</b></p>' +
+      '<p>เจ้าทุยไถนา ลุงมีและหุ่นที่มีอยู่จะดำนา ไขน้ำ ถอนหญ้า ใส่ปุ๋ย และเกี่ยวข้าวเข้ายุ้งเอง ใช้กล้าและปุ๋ยจากคลังของคุณ</p>' +
+      '<p class="note">ซื้อของและขายข้าวเองได้ตามเดิม เพิ่มเวลาได้ระหว่างใช้งาน เมื่อหมดเวลา คนงานจะทำงานที่รับไว้ให้เสร็จ</p>' +
+      '<p>💎 เพชรของคุณ ' + fmt(D.gems) + '</p>' +
+      '<div class="row">' + btn('clockAd', '', '▶ ดูวิดีโอ +' + WORK_CLOCK.videoMinutes + ' นาที', 'green') +
+      btn('clockOffer', '', '💎 ' + WORK_CLOCK.gemPrice + ' เพชร · +' + WORK_CLOCK.gemMinutes + ' นาที', 'gold', D.gems < WORK_CLOCK.gemPrice) + '</div>';
+    return { title: '⏱ นาฬิกาทำงาน', body: body };
+  },
+  clockConfirm: function () {
+    return { title: 'เพิ่มเวลาทำงาน', body: '<p>ใช้ ' + WORK_CLOCK.gemPrice + ' เพชร เพิ่มเวลา ' + WORK_CLOCK.gemMinutes + ' นาที</p><div class="row">' +
+      btn('clockBuy', '', 'ยืนยันใช้เพชร', 'gold', D.gems < WORK_CLOCK.gemPrice) + btn('openClock', '', 'กลับ') + '</div>' };
+  },
   shop: function (a, t) {
     var body = '<div class="row">' + ['seed', 'fert'].map(function (k) { return btn('buy', k, ITEMS[k].icon + ' ' + ITEMS[k].name + '<small>' + baht(itemPrice(k)) + ' · มี ' + D.inv[k] + '</small>', '', D.money < itemPrice(k)); }).join('') + '</div>';
     if (D.fertCost > 1) body += '<p class="note warn">ปุ๋ยแพงช่วงนี้ — ใช้ปุ๋ยคอกจากเจ้าทุยแทนได้ (มี ' + D.inv.dung + ')</p>';
+    body += btn('openClock', '', '⏱ นาฬิกาทำงาน · ทำนาอัตโนมัติ');
     body += '<h4>เครื่องมือ</h4><div class="cards">' + Object.keys(UPGRADES).map(function (k) {
       var u = UPGRADES[k], have = D.up[k], lock = D.lvl < u.lvl;
       if (k === 'robot' && have) {
@@ -1601,6 +1674,16 @@ function queueHtml(t, only) {
 }
 
 var ACT = {
+  openClock: function () { openSheet('clock'); },
+  clockAd: function () {
+    watchAd(function () { extendWorkClock(WORK_CLOCK.videoMinutes, now()); toast('เพิ่มเวลาทำงาน ' + WORK_CLOCK.videoMinutes + ' นาที', 'green'); });
+  },
+  clockOffer: function () { if (D.gems >= WORK_CLOCK.gemPrice) openSheet('clockConfirm'); },
+  clockBuy: function () {
+    if (sheetView !== 'clockConfirm') return;
+    if (buyClockTime(now())) { save(); toast('เพิ่มเวลาทำงาน ' + WORK_CLOCK.gemMinutes + ' นาที', 'green'); }
+    openSheet('clock');
+  },
   fieldHand: function (who) { if (who === 'farmer' || (isRobot(who) && robotReady(who))) D.fieldHand = who; },
   useRobot: function (who) { who = who || 'robot'; if (!isRobot(who) || !robotReady(who)) return; D.fieldHand = who; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
   close: function () { if (sheetView === 'intro') D.intro = true; acknowledgeLevel(); closeSheet(); openLevelNotice(); },
@@ -1694,6 +1777,7 @@ function frame(ts) {
 
 function boot() {
   D = loadSave();
+  nextClockOrder = 0;
   if (grantRobotReward()) addNews('ของขวัญเลเวล 3! เจ้าหัวมันมาช่วยลงแปลงแล้ว', '🎁');
   ['robot', 'robot2'].forEach(function (who) {
     if (robotReady(who)) return;
@@ -1704,7 +1788,7 @@ function boot() {
   if (!D.market) { D.day = dayIndex(t) - 1; ensureMarket(t); addNews('ยินดีต้อนรับสู่หมู่บ้าน! ราคาข้าวที่โรงสีเปลี่ยนทุกวัน ดูข่าวก่อนขายนะ', '🌾'); }
   Object.keys(W).forEach(function (k) { W[k].x = L.home[k].x; W[k].y = L.home[k].y; });
   var away = t - (D.last || t), report = null;
-  if (away > 60000) report = catchUp(D.last, t);
+  if (away > 60000 || (away > 0 && D.clockUntil > D.last)) report = catchUp(D.last, t);
   else ensureMarket(t);
   save();
   cv = $('world'); g = cv.getContext('2d');
@@ -1713,19 +1797,25 @@ function boot() {
   var down = null;
   cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
+  $('work-clock').addEventListener('click', function () { openSheet('clock'); });
   $('goal').addEventListener('click', openLessonTarget);
   $('lvl').addEventListener('click', openLevelNotice);
   $('sheet').addEventListener('click', onSheetClick);
   document.querySelectorAll('#dock [data-open]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-open'); if (sheetView === v) closeSheet(); else openSheet(v); }); });
   if (!D.intro) openSheet('intro');
   else if (report && report.ms > 300000) openSheet('welcome', report);
-  window.farmPause = function () { paused = true; save(); };
+  window.farmPause = function () { if (!paused) { paused = true; save(); } };
   window.farmBack = function () { if (sheetView) closeSheet(); };
+  function resumeFarm() {
+    if (!paused || document.hidden) return;
+    var t = now();
+    if (t - D.last > 60000 || (t > D.last && D.clockUntil > D.last)) catchUp(D.last, t);
+    paused = false; lastFrame = 0; save();
+  }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { paused = true; save(); }
-    else { var t2 = now(); if (t2 - D.last > 60000) catchUp(D.last, t2); paused = false; lastFrame = 0; }
+    if (document.hidden) window.farmPause(); else resumeFarm();
   });
-  window.addEventListener('focus', function () { paused = false; });
+  window.addEventListener('focus', resumeFarm);
   window.farmReady = true;
   requestAnimationFrame(frame);
 }

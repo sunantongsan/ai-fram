@@ -254,6 +254,7 @@ function tick(t, dt) {
   weatherTick(t);
   for (var i = 0; i < D.plots.length; i++) plotTick(D.plots[i], t, dt);
   fieldEvents(t, dt);
+  runWorkClock(t);
   workerTick('farmer', t, dt);
   workerTick('buffalo', t, dt);
   if (robotReady()) workerTick('robot', t, dt);
@@ -264,10 +265,23 @@ function tick(t, dt) {
 
 // Simulate time spent away in 1-second steps (same rules as live play).
 function catchUp(from, to) {
-  var span = Math.min(to - from, OFFLINE_CAP), t = to - span;
+  var span = Math.min(to - from, OFFLINE_CAP);
+  // For a long absence keep the paid/earned shift at the start of the gap,
+  // then simulate the most recent farm time with the remaining offline budget.
+  var shiftStart = Math.max(from, D.clockFrom);
+  var shiftMs = Math.min(span, Math.max(0, Math.min(to, D.clockUntil) - shiftStart));
   var before = { barn: D.barn.kg, xp: D.xp, lvl: D.lvl, dung: D.inv.dung, money: D.money };
   var quiet = onToast; onToast = function () {}; SIM_QUIET = true;
-  try { while (t < to) { var dt = Math.min(1000, to - t); t += dt; tick(t, dt); } }
+  function simulate(start, end) {
+    for (var t = start; t < end;) { var dt = Math.min(1000, end - t); t += dt; tick(t, dt); }
+  }
+  nextClockOrder = 0;
+  try {
+    if (to - from > OFFLINE_CAP && shiftMs > 0) {
+      simulate(shiftStart, shiftStart + shiftMs);
+      simulate(Math.max(shiftStart + shiftMs, to - (span - shiftMs)), to);
+    } else simulate(to - span, to);
+  }
   finally { onToast = quiet; SIM_QUIET = false; }
   return { ms: span, barn: D.barn.kg - before.barn, dung: D.inv.dung - before.dung, money: D.money - before.money };
 }
