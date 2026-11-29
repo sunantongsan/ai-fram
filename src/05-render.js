@@ -245,11 +245,16 @@ function render(t, dt, selected) {
   drawHouse(); drawYard(t); drawBarn(); drawCat(t);
   for (var i = 0; i < D.plots.length; i++) drawPlot(D.plots[i], t, selected === i);
   drawMill(t); drawCoop();
+  drawWallow(t);
+  drawEgrets(t, dt);
   // draw characters back-to-front
   drawOrder.sort(function (a, b) { return W[a].y - W[b].y; });
   drawOrder.forEach(function (who) {
     if (who === 'buffalo') drawBuffalo(t); else drawFieldHand(t, who);
   });
+  drawSleep(t);
   drawFX(dt);
   drawRain(t);
+  drawLight(t, dt);
+  drawFlyers(t, dt);
 }

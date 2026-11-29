@@ -56,7 +56,16 @@ function drawBuffalo(t) {
     }
     g.restore();
   }
+  if (w.wallowing) {           // sunk to the belly in the mud: draw only what is above the mud line
+    var sink = 13 + Math.sin(t / 900) * 1.2;
+    g.save(); g.beginPath(); g.rect(w.x - 60, w.y - 90, 120, 90 - 3); g.clip();
+    actorPose('tui_motion', TUI_ROWS.indexOf('idle'), t / 3400, { x: w.x, y: w.y + sink, face: w.face }, 65, 'tui_front');
+    g.restore();
+    wallowFront(t);
+    return;
+  }
   actorPose('tui_motion', TUI_ROWS.indexOf(clip), phase, w, 65, clip === 'back' ? 'tui_back' : happy ? 'tui_happy' : 'tui_front');
+  if (t < (w.muddyUntil || 0) && Math.random() < 0.15) FX.push({ x: w.x + rnd(-14, 14), y: w.y - rnd(8, 22), dirt: true, t: 0, vx: rnd(-4, 4) });
 }
 
 function tillProgress(r, progress) {
@@ -97,7 +106,7 @@ function drawPaddy(p, r, t) {
     var x = r.x + 12 + col * 24 + Math.sin(n * 4.1) * 2;
     var y = r.y + 24 + row * 24 + Math.cos(n * 1.71) * 2;
     var h = (stage === 0 ? 14 + growth * 32 : stage === 1 ? 20 + growth * 19 : 29 + growth * 8) * (1 + .065 * Math.sin(n));
-    var wind = Math.sin(t / 775 - col * .64 + row * .75) * .065 + .033 * Math.sin(t / 1300 + n);
+    var wind = Math.sin(t / 775 - col * .64 + row * .75) * .065 + .033 * Math.sin(t / 1300 + n) + gustAt(x, y, t) * .2;
     var width = h * (stage < 2 ? 1 : 1.1);
     ell(x + 1, y - 1, width * .23, 1.7, 'rgba(43,66,34,.22)');
     g.save(); g.translate(x,y); g.transform(1,0,wind,1,0,0);
@@ -110,5 +119,5 @@ function drawPaddy(p, r, t) {
     if (n % 3 === 0) g.scale(-1,1);
     g.drawImage(img, n % 4 * 128, stage * 144, 128, 144, -width / 2, -h * .95, width, h);
     g.restore();
-  }
+  }  if (stage > 0 && !sow && !cut) windSheen(r, t);
 }

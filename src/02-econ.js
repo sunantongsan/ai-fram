@@ -132,6 +132,7 @@ function finishMill(skipped) {
   var got = pay(q.value);
   D.mill.rel += q.kg / 100; D.stats.sold += q.kg;
   gainXp(Math.round(q.kg / 50));
+  if (!SIM_QUIET) fxCoins(L.mill, got);
   onToast('โรงสีจ่าย ' + baht(got) + ' (' + fmt(q.kg) + ' กก.)' + (skipped ? ' — แซงคิวแล้ว!' : ''), 'gold');
 }
 
@@ -177,6 +178,7 @@ function economyTick(t) {
   var pend = D.coop.pending;
   for (var i = pend.length - 1; i >= 0; i--) if (t >= pend[i].at) {
     var got = pay(pend[i].amt); pend.splice(i, 1);
+    if (!SIM_QUIET) fxCoins(L.coop, got);
     onToast('สหกรณ์โอนค่าข้าว ' + baht(got), 'gold');
   }
 }

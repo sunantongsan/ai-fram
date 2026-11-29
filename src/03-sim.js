@@ -6,6 +6,7 @@ var L = {
   house: { x: 72, y: 150 }, yard: { x: 200, y: 162, w: 112, h: 58 }, barn: { x: 336, y: 148 },
   home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 } },
   plot: function (i) { var c = i % 2, r = (i / 2) | 0; return { x: 22 + c * 182, y: 250 + r * 122, w: 174, h: 110 }; },
+  wallow: { x: 46, y: 213 },   // the mud wallow (ปลัก) beside the house
   mill: { x: 92, y: 668 }, coop: { x: 310, y: 668 }, road: 612,
 };
 function plotCenter(i) { var r = L.plot(i); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; }
@@ -107,6 +108,7 @@ function harvestPlot(p, t) {
   b.moist = tot > 0 ? (b.moist * b.kg + moist * kg) / tot : 0; b.kg = tot;
   p.st = 'stubble'; p.p = 0; p.water = 0; p.weeds = 0; p.fert = 0; p.birds = 0;
   D.stats.harvests++;
+  if (!SIM_QUIET) fxHarvest(p.id, kg);
   onToast('เกี่ยวได้ข้าวเปลือก ' + fmt(kg) + ' กก. เข้ายุ้งฉาง (ความชื้น ' + moist + '%)', 'green');
 }
 
@@ -134,6 +136,17 @@ function workerTick(who, t, dt) {
   if (who === 'farmer' && t < D.help.awayUntil) q = null;
   w.moving = false; w.working = false;
   var target = L.home[who], length = q ? jobTime(q.kind) : 0;
+  // An idle buffalo wanders off to soak in the mud wallow (แช่ปลัก).
+  if (who === 'buffalo') {
+    w.idleMs = q ? 0 : (w.idleMs || 0) + dt;
+    w.wallowing = false;
+    if (!q && w.idleMs > 8000) {
+      target = { x: L.wallow.x + 4, y: L.wallow.y + 2 };
+      if (Math.hypot(target.x - w.x, target.y - w.y) <= 2) { w.wallowing = true; w.face = 1; }
+    }
+    if (q && w.wasWallowing) { w.muddyUntil = t + 7000; }
+    w.wasWallowing = w.wallowing;
+  }
   if (q) {
     target = rowWork(q.kind) ? fieldPosition(q.plot, q.done / length, q.kind) : plotCenter(q.plot);
     if (!rowWork(q.kind)) { target.x += who === 'robot' ? -22 : 22; target.y += 6; }
@@ -252,9 +265,9 @@ function tick(t, dt) {
 function catchUp(from, to) {
   var span = Math.min(to - from, OFFLINE_CAP), t = to - span;
   var before = { barn: D.barn.kg, xp: D.xp, lvl: D.lvl, dung: D.inv.dung, money: D.money };
-  var quiet = onToast; onToast = function () {};
-  while (t < to) { var dt = Math.min(1000, to - t); t += dt; tick(t, dt); }
-  onToast = quiet;
+  var quiet = onToast; onToast = function () {}; SIM_QUIET = true;
+  try { while (t < to) { var dt = Math.min(1000, to - t); t += dt; tick(t, dt); } }
+  finally { onToast = quiet; SIM_QUIET = false; }
   return { ms: span, barn: D.barn.kg - before.barn, dung: D.inv.dung - before.dung, money: D.money - before.money };
 }
 

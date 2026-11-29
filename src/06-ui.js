@@ -20,6 +20,7 @@ onLevelUp = function (lvl, robotGift) {
   if (lvl === 4) un.push('🚿 เครื่องสูบน้ำ', '🪧 ซื้อที่นาไร่ที่ 6');
   NEXT_ERA.forEach(function (e) { if (e.lvl === lvl) un.push(e.icon + ' ' + e.name + ' (เร็ว ๆ นี้)'); });
   pendingLevel = { lvl: lvl, un: un };
+  if (!SIM_QUIET) fxConfetti();
 };
 var pendingLevel = null;
 
@@ -49,7 +50,7 @@ function hud(t) {
   $('money').textContent = fmt(D.money);
   $('inv-seed').textContent = D.inv.seed; $('inv-fert').textContent = D.inv.fert; $('inv-dung').textContent = D.inv.dung;
   var s = seasonOf(D.day);
-  $('day').textContent = 'วันที่ ' + (D.day + 1) + ' · ' + SEASON_NAME[s] + (t < D.rain ? ' · 🌧️' : D.drought ? ' · ☀️แล้ง' : '');
+  $('day').textContent = (nightAmount(t) > 0.5 ? '🌙 ' : '') + 'วันที่ ' + (D.day + 1) + ' · ' + SEASON_NAME[s] + (t < D.rain ? ' · 🌧️' : D.drought ? ' · ☀️แล้ง' : '');
   var tm = DAY_MS - ((t - D.start) % DAY_MS);
   $('price').textContent = 'โรงสี ฿' + millPrice().toFixed(2) + '  ⏱' + Math.floor(tm / 60000) + ':' + ('0' + Math.floor(tm / 1000) % 60).slice(-2);
   $('goal').textContent = goalText(t);

@@ -73,6 +73,9 @@ function freshSave() {
 }
 
 var D = null;
+// Visual-effect hooks, filled in by the renderer (no-ops in tests and while catching up offline time).
+var SIM_QUIET = false;
+var fxHarvest = function () {}, fxCoins = function () {}, fxConfetti = function () {};
 function loadSave() {
   try {
     var raw = localStorage.getItem(SAVE_KEY);

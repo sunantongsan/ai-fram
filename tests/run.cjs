@@ -38,7 +38,7 @@ ok(g('D.barn.kg>300 && D.barn.moist>=24 && D.plots[0].st==="stubble"'), 'harvest
 // moisture deduction and drying
 const wetQuote = g('millQuote(100)/100'), price = g('millPrice()');
 ok(wetQuote < price * 0.85, 'wet paddy is docked at the mill');
-g('toYard()'); run(200000);
+g('var _dayStart=dayStart;dayStart=function(){};D.rain=0;D.rainWarn=0;toYard()'); run(200000); g('dayStart=_dayStart');
 ok(g('D.yard.moist<=16 || D.rain>Date.now()'), 'drying yard lowers moisture');
 g('D.rain=0;D.yard.moist=14;toBarn()');
 ok(Math.abs(g('millQuote(100)/100-millPrice()')) < 0.01, 'dry paddy gets the full price');
