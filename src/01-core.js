@@ -36,13 +36,29 @@ var UPGRADES = {
   cat:    { name: 'แมวเฝ้ายุ้ง', icon: '🐈', price: 1500, lvl: 3, desc: 'ลดหนูและมอดในยุ้งฉาง' },
   pump:   { name: 'เครื่องสูบน้ำ', icon: '🚿', price: 3500, lvl: 4, desc: 'ไขน้ำเร็ว + หน้าแล้งน้ำลดช้าลง' },
 };
-// Next era, shown locked so players see where the farm is heading.
-var NEXT_ERA = [
-  { icon: '🚜', name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6 },
-  { icon: '🌀', name: 'เครื่องนวดข้าว', lvl: 7 },
-  { icon: '🤖', name: 'หุ่นดำนา', lvl: 10 },
-  { icon: '🛸', name: 'โดรนพ่นยา', lvl: 12 },
+// One purchase upgrades a facility from tier 1 to tier 2.
+var FACILITIES = {
+  house: { name: 'ต่อเติมบ้านลุงมี', lvl: 3, price: 4500, benefit: 'เพิ่มที่พักหุ่นจาก 1 เป็น 2 ตัว' },
+  field: { name: 'ปรับคันนาและบำรุงดิน', lvl: 3, price: 2200, benefit: 'ผลผลิตพื้นฐานแปลงนี้เพิ่ม 10%' },
+  barn: { name: 'เสริมพื้นและผนังยุ้ง', lvl: 3, price: 3500, benefit: 'ลดข้าวที่เสียจากหนูและมอดลงครึ่งหนึ่ง' },
+  yard: { name: 'ขยายลานตาก', lvl: 4, price: 4000, benefit: 'เพิ่มพื้นที่ตากจาก 1,500 เป็น 2,250 กก.' }
+};
+// Future phases stay in the plan until their gameplay ships.
+var FARM_PHASES = [
+  { lvl: 1, name: 'นาสามไร่', live: true, detail: 'ไถ ดำนา เกี่ยว ตาก และขายข้าวล็อตแรก' },
+  { lvl: 3, name: 'ตั้งหลัก', live: true, detail: 'เลี้ยงหุ่นช่วยงาน ต่อเติมบ้าน ปรับคันนา เสริมยุ้ง และขยายลานตาก' },
+  { lvl: 6, name: 'เครื่องทุ่นแรง', detail: 'โรงเก็บเครื่องมือ ควายเหล็ก และเครื่องนวดข้าว' },
+  { lvl: 10, name: 'ลุงมีเป็นผู้จัดการ', detail: 'โต๊ะสั่งงาน รถไถ และหุ่นดำนาเฉพาะทาง' },
+  { lvl: 12, name: 'รับงานสหกรณ์', detail: 'กระดานสัญญาส่งข้าว รถเกี่ยว โดรน และเครื่องอบ' },
+  { lvl: 16, name: 'ฟาร์มอัตโนมัติ', detail: 'แผนงานรายแปลง เซ็นเซอร์น้ำ และคิวเครื่องจักร' }
 ];
+function phaseAt(level) {
+  var current = FARM_PHASES[0];
+  for (var phase of FARM_PHASES) if (phase.live && level >= phase.lvl) current = phase;
+  return current;
+}
+function plotVisible(p) { return p.owned || D.lvl >= PLOT_BUY[p.id].lvl; }
+function coopOpen() { return D.lvl >= 2; }
 
 function xpNeed(lvl) { return Math.round(120 * Math.pow(lvl, 1.5)); }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -56,7 +72,7 @@ function newPlot(i) { return { id: i, owned: i < 3, st: 'dry', p: 0, water: 0, w
 function freshSave() {
   var t = now();
   return {
-    v: 1, start: t, last: t, money: 1500, xp: 0, lvl: 1,
+    v: 1, start: t, last: t, money: 1500, gems: 100, starterGemsGranted: true, clockFrom: 0, clockUntil: 0, xp: 0, lvl: 1,
     inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
@@ -82,6 +98,12 @@ function loadSave() {
     if (raw) {
       var s = JSON.parse(raw);
       if (s && s.v === 1) {
+        // Existing farms get the welcome gems once, including farms with a zero balance.
+        if (!s.starterGemsGranted) {
+          s.gems = (Number(s.gems) || 0) + 100;
+          s.starterGemsGranted = true;
+        }
+        if (s.up && s.up.robot >= 2) s.up.house = 1;
         var f = freshSave();
         for (var k in f) if (s[k] === undefined) s[k] = f[k];
         if (!Array.isArray(s.tasks.robot)) s.tasks.robot = [];

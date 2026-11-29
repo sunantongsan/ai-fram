@@ -48,8 +48,12 @@ function watchAd(onEarned) {
 // ---- top bar ----
 function hud(t) {
   $('lvl').textContent = D.lvl;
+  $('coop-button').hidden = !coopOpen();
   $('xpfill').style.width = Math.min(100, D.xp / xpNeed(D.lvl) * 100) + '%';
   $('money').textContent = fmt(D.money);
+  var clock = $('work-clock'), minutes = Math.max(0, Math.ceil((D.clockUntil - t) / 60000));
+  var label = minutes ? '⏱ ' + minutes + ' นาที' : '⏱ นาฬิกา';
+  if (clock.textContent !== label) clock.textContent = label;
   $('inv-seed').textContent = D.inv.seed; $('inv-fert').textContent = D.inv.fert; $('inv-dung').textContent = D.inv.dung;
   var s = seasonOf(D.day);
   $('day').textContent = (nightAmount(t) > 0.5 ? '🌙 ' : '') + 'วันที่ ' + (D.day + 1) + ' · ' + SEASON_NAME[s] + (t < D.rain ? ' · 🌧️' : D.drought ? ' · ☀️แล้ง' : '');
@@ -108,6 +112,13 @@ function bar(pct, color) { return '<div class="bar"><i style="width:' + clamp(pc
 function secs(ms) { ms = Math.max(0, ms); var m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; return (m ? m + ' นาที ' : '') + s + ' วิ'; }
 
 var STATE_NAME = { dry: 'ดินแห้ง', stubble: 'ตอซัง (เพิ่งเกี่ยว)', plowed: 'ไถแล้ว พร้อมดำนา', grow: 'ข้าวกำลังโต', ripe: 'ข้าวสุก พร้อมเกี่ยว' };
+function facilityCard(key, plotId) {
+  var f = FACILITIES[key], owned = key === 'field' ? D.plots[plotId].improved : D.up[key];
+  if (!owned && D.lvl < f.lvl) return '';
+  var detail = '<b>' + f.name + '</b><p>' + f.benefit + '</p>';
+  if (owned) return '<div class="box">' + detail + '<span class="tag green">ระดับ 2 แล้ว</span></div>';
+  return '<div class="box">' + detail + btn('facility', key + (key === 'field' ? ':' + plotId : ''), 'อัปเกรด · ' + baht(f.price), 'gold', D.money < f.price) + '</div>';
+}
 var VIEWS = {
   intro: function () {
     return { title: '🌾 Tui Farm ทุยฟาร์ม', body:
@@ -115,6 +126,7 @@ var VIEWS = {
       '<div class="talk"><img class="face" src="assets/tui_happy.webp" alt=""><p><b>เจ้าทุย:</b> มอออ~ (แตะตัวข้าเพื่อลูบหัวนะ ข้าจะทำงานเร็วขึ้น)</p></div>' +
       (ROBOT_LAUNCH_PROMO ? '<p class="note">🎁 ของขวัญผู้เล่นใหม่ ถึงเลเวล 3 รับเจ้าหัวมันช่วยทำนาฟรี</p>' : '') +
       '<p class="note">ไถ → ดำนา → ดูแลน้ำ → เกี่ยว → ตาก → ขายให้โรงสีหรือสหกรณ์ เก็บเงินขยายนา แล้วพาฟาร์มไปสู่ยุคไฮเทค!</p>' +
+      '<p class="note">ทุนเริ่มฟาร์ม 1,500 เงินฟาร์ม และ 100 เพชร • ใช้เพชรกับนาฬิกาทำงานได้</p>' +
       btn('start', '', '🌱 เริ่มทำนา', 'green big') };
   },
   welcome: function (r) {
@@ -126,11 +138,22 @@ var VIEWS = {
       (r.dung > 0 ? '<p>🟤 เจ้าทุยทำปุ๋ยคอกได้ +' + r.dung + ' กระสอบ</p>' : '<p class="note">เจ้าทุยทำปุ๋ยคอกให้ทุก 15 นาที</p>') +
       '<div class="row">' + btn('close', '', 'รับ', '') + btn('adWelcome', '', '▶️ ดูวิดีโอ รับปุ๋ยคอก +2', 'gold') + '</div>' };
   },
+  phases: function () {
+    var current = phaseAt(D.lvl);
+    var body = '<p>เลเวล ' + D.lvl + ' · ประสบการณ์ ' + fmt(D.xp) + ' / ' + fmt(xpNeed(D.lvl)) + '</p>';
+    FARM_PHASES.forEach(function (phase, i) {
+      var status = !phase.live ? 'อยู่ในแผน' : phase === current ? 'กำลังเล่น' : D.lvl < phase.lvl ? 'ยังไม่ถึงเลเวล' : 'ผ่านแล้ว';
+      body += '<div class="box"><b>เฟส ' + (i + 1) + ' · ' + phase.name + '</b> <span class="tag' + (phase === current ? ' green' : '') + '">' + status + '</span><p>Lv' + phase.lvl + ' · ' + phase.detail + '</p></div>';
+    });
+    return { title: 'แผนพัฒนาฟาร์ม', body: body };
+  },
   level: function () {
     var n = D.levelNotice;
     if (!n) return null;
     var catalog = unlocksFor(n.from, n.lvl, n.gift);
     var body = catalog.un.length ? '<p>ปลดล็อกแล้ว</p><ul>' + catalog.un.map(function (u) { return '<li>' + u + '</li>'; }).join('') + '</ul>' : '<p>เก่งมาก! เก็บประสบการณ์จากการทำนาต่อได้เลย</p>';
+    var phase = phaseAt(n.lvl);
+    if (phase.lvl >= n.from && phase.lvl > 1) body = '<div class="box"><b>เข้าสู่เฟส ' + (FARM_PHASES.indexOf(phase) + 1) + ' · ' + phase.name + '</b><p>' + phase.detail + '</p></div>' + body;
     body += '<div class="row">' + catalog.links.map(function (l, i) { return btn('visitUnlock', i, l.title, 'gold'); }).join('') + '</div>';
     return { title: '⭐ เลเวล ' + n.lvl + '!', body: body + btn('close', '', 'เยี่ยม!', 'green big') };
   },
@@ -168,18 +191,18 @@ var VIEWS = {
     var reasons = acts.map(function (k) { return canDo(k, p); }).filter(function (x) { return x && x !== 'สั่งงานนี้ไว้แล้ว' && x !== 'น้ำเต็มแล้ว' && x !== 'ใส่ปุ๋ยรอบนี้แล้ว'; });
     if (reasons.length) body += '<p class="note warn">' + reasons[0] + '</p>';
     if (p.st === 'grow') body += '<div class="row">' + btn('adGrow', i, '▶️ ดูวิดีโอ เร่งข้าวโต', 'gold') + '</div>';
-    body += queueHtml(t);
+    body += queueHtml(t) + facilityCard('field', i);
     return { title: '🌾 แปลงนาที่ ' + (i + 1), body: body };
   },
   barn: function (a, t) {
     var b = D.barn, y = D.yard;
     var body = '<div class="cols"><div class="box"><b>🏚️ ยุ้งฉาง</b><p class="big">' + fmt(b.kg) + ' กก.</p><p class="note">ความชื้น ' + (b.kg ? Math.round(b.moist) + '%' : '-') + '</p>' +
-      btn('toYard', '', '☀️ ย้ายไปตาก', '', b.kg < 1 || y.kg >= YARD_CAP) + '</div>' +
-      '<div class="box"><b>☀️ ลานตาก</b><p class="big">' + fmt(y.kg) + ' กก.</p><p class="note">ความชื้น ' + (y.kg ? Math.round(y.moist) + '%' : '-') + ' · จุได้ ' + fmt(YARD_CAP) + '</p>' +
+      btn('toYard', '', '☀️ ย้ายไปตาก', '', b.kg < 1 || y.kg >= yardCapacity()) + '</div>' +
+      '<div class="box"><b>☀️ ลานตาก</b><p class="big">' + fmt(y.kg) + ' กก.</p><p class="note">ความชื้น ' + (y.kg ? Math.round(y.moist) + '%' : '-') + ' · จุได้ ' + fmt(yardCapacity()) + '</p>' +
       btn('toBarn', '', '🏚️ เก็บเข้ายุ้ง', D.rainWarn ? 'gold' : '', y.kg < 1) + '</div></div>';
     if (y.kg > 0 && y.moist > DRY_MIN) body += '<div class="row">' + btn('adDry', '', '▶️ ดูวิดีโอ ตากแห้งทันที', 'gold') + '</div>';
-    body += '<p class="note">ข้าวที่ความชื้นเกิน 15% โดนหักราคา 2% ต่อ 1% · ฝนตกใส่ลานตากความชื้นเพิ่ม · หนูและมอดกินข้าวในยุ้งวันละ ' + (D.up.cat ? '0.2' : '1') + '%</p>';
-    return { title: '🌾 ยุ้งฉาง & ลานตาก', body: body };
+    body += '<p class="note">ข้าวที่ความชื้นเกิน 15% โดนหักราคา 2% ต่อ 1% · ฝนตกใส่ลานตากความชื้นเพิ่ม · หนูและมอดกินข้าวในยุ้งวันละ ' + (barnLossRate() * 100) + '%</p>';
+    return { title: '🌾 ยุ้งฉาง & ลานตาก', body: body + facilityCard('barn') + facilityCard('yard') };
   },
   mill: function (a, t) {
     var q = D.mill.queue, kg = D.barn.kg;
@@ -213,20 +236,39 @@ var VIEWS = {
     body += '<p class="note">ยอดขายผ่านสหกรณ์ปีนี้ ' + baht(D.coop.yearSales) + ' → ปันผลปลายปี 3%</p>';
     return { title: '🤝 สหกรณ์การเกษตร', body: body };
   },
+  clock: function (arg, t) {
+    var left = Math.max(0, D.clockUntil - t);
+    var body = '<p><b>' + (left ? 'เหลือเวลา ' + secs(left) : 'พร้อมเริ่มงาน') + '</b></p>' +
+      '<p>เจ้าทุยไถนา ลุงมีและหุ่นที่มีอยู่จะดำนา ไขน้ำ ถอนหญ้า ใส่ปุ๋ย และเกี่ยวข้าวเข้ายุ้งเอง ใช้กล้าและปุ๋ยจากคลังของคุณ</p>' +
+      '<p class="note">ซื้อของและขายข้าวเองได้ตามเดิม เพิ่มเวลาได้ระหว่างใช้งาน เมื่อหมดเวลา คนงานจะทำงานที่รับไว้ให้เสร็จ</p>' +
+      '<p>💎 เพชรของคุณ ' + fmt(D.gems) + '</p>' +
+      '<div class="row">' + btn('clockAd', '', '▶ ดูวิดีโอ +' + WORK_CLOCK.videoMinutes + ' นาที', 'green') +
+      btn('clockOffer', '', '💎 ' + WORK_CLOCK.gemPrice + ' เพชร · +' + WORK_CLOCK.gemMinutes + ' นาที', 'gold', D.gems < WORK_CLOCK.gemPrice) + '</div>';
+    return { title: '⏱ นาฬิกาทำงาน', body: body };
+  },
+  clockConfirm: function () {
+    return { title: 'เพิ่มเวลาทำงาน', body: '<p>ใช้ ' + WORK_CLOCK.gemPrice + ' เพชร เพิ่มเวลา ' + WORK_CLOCK.gemMinutes + ' นาที</p><div class="row">' +
+      btn('clockBuy', '', 'ยืนยันใช้เพชร', 'gold', D.gems < WORK_CLOCK.gemPrice) + btn('openClock', '', 'กลับ') + '</div>' };
+  },
   shop: function (a, t) {
     var body = '<div class="row">' + ['seed', 'fert'].map(function (k) { return btn('buy', k, ITEMS[k].icon + ' ' + ITEMS[k].name + '<small>' + baht(itemPrice(k)) + ' · มี ' + D.inv[k] + '</small>', '', D.money < itemPrice(k)); }).join('') + '</div>';
     if (D.fertCost > 1) body += '<p class="note warn">ปุ๋ยแพงช่วงนี้ — ใช้ปุ๋ยคอกจากเจ้าทุยแทนได้ (มี ' + D.inv.dung + ')</p>';
-    body += '<h4>เครื่องมือ</h4><div class="cards">' + Object.keys(UPGRADES).map(function (k) {
+    body += btn('openClock', '', '⏱ นาฬิกาทำงาน · ทำนาอัตโนมัติ');
+    body += facilityCard('house');
+    var available = Object.keys(UPGRADES).filter(function (k) { return D.up[k] || D.lvl >= UPGRADES[k].lvl; });
+    if (available.length) body += '<h4>เครื่องมือ</h4><div class="cards">' + available.map(function (k) {
       var u = UPGRADES[k], have = D.up[k], lock = D.lvl < u.lvl;
       if (k === 'robot' && have) {
-        var action = have >= 2 ? '<span class="tag green">ครบ 2 ตัวแล้ว</span>' : btn('upg', k, 'ซื้อตัวที่ 2 · ' + baht(u.price), 'gold', lock || D.money < u.price);
-        return '<div class="card"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>มี ' + have + '/2 ตัว · แยกกันทำงานคนละแปลงได้</small>' + action + '</div>';
+        var action = '<span class="tag">ต่อเติมบ้านเพื่อเพิ่มที่พัก</span>';
+        if (have >= 2) action = '<span class="tag green">ครบ 2 ตัวแล้ว</span>';
+        else if (robotSlots() > 1) action = btn('upg', k, 'ซื้อตัวที่ 2 · ' + baht(u.price), 'gold', lock || D.money < u.price);
+        return '<div class="card"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>มี ' + have + '/' + robotSlots() + ' ตัว · แยกกันทำงานคนละแปลงได้</small>' + action + '</div>';
       }
       var offer = k === 'robot' && !have ? (ROBOT_LAUNCH_PROMO ? ' · ของขวัญผู้เล่นใหม่ รับฟรีเมื่อถึงเลเวล ' + u.lvl : ' · ราคา ' + baht(u.price)) : '';
       return '<div class="card' + (have ? ' have' : lock ? ' off' : '') + '"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>' + u.desc + offer + '</small>' +
         (have ? '<span class="tag green">มีแล้ว</span>' : lock ? '<span class="tag">🔒 Lv' + u.lvl + '</span>' : btn('upg', k, baht(u.price), 'gold', D.money < u.price)) + '</div>';
     }).join('') + '</div>';
-    body += '<h4>ยุคถัดไป</h4><div class="cards">' + NEXT_ERA.map(function (e) { return '<div class="card off"><div class="ci">' + e.icon + '</div><b>' + e.name + '</b><span class="tag">🔒 เร็ว ๆ นี้ · Lv' + e.lvl + '</span></div>'; }).join('') + '</div>';
+    body += btn('phases', '', 'ดูแผนพัฒนาฟาร์ม');
     var help = t < D.help.ready ? 'ลงแขกได้อีกใน ' + secs(D.help.ready - t) : '';
     body += '<div class="box"><b>🤝 ลงแขก</b><p class="note">ชวนเพื่อนบ้านมาช่วย งานเร็ว x3 นาน 90 วิ · ฟรีวันละครั้ง แต่ต้องไปช่วยเขาคืนทีหลัง</p>' + btn('help', '', help || 'ชวนเพื่อนบ้าน', 'green', !!help) + '</div>';
     return { title: '🏠 บ้านลุงมี · ร้านค้า', body: body };
@@ -261,6 +303,21 @@ function queueHtml(t, only) {
 }
 
 var ACT = {
+  phases: function () { openSheet('phases'); },
+  facility: function (arg) {
+    var parts = arg.split(':');
+    if (upgradeFacility(parts[0], Number(parts[1]))) toast(FACILITIES[parts[0]].name + ' สำเร็จ', 'green');
+  },
+  openClock: function () { openSheet('clock'); },
+  clockAd: function () {
+    watchAd(function () { extendWorkClock(WORK_CLOCK.videoMinutes, now()); toast('เพิ่มเวลาทำงาน ' + WORK_CLOCK.videoMinutes + ' นาที', 'green'); });
+  },
+  clockOffer: function () { if (D.gems >= WORK_CLOCK.gemPrice) openSheet('clockConfirm'); },
+  clockBuy: function () {
+    if (sheetView !== 'clockConfirm') return;
+    if (buyClockTime(now())) { save(); toast('เพิ่มเวลาทำงาน ' + WORK_CLOCK.gemMinutes + ' นาที', 'green'); }
+    openSheet('clock');
+  },
   fieldHand: function (who) { if (who === 'farmer' || (isRobot(who) && robotReady(who))) D.fieldHand = who; },
   useRobot: function (who) { who = who || 'robot'; if (!isRobot(who) || !robotReady(who)) return; D.fieldHand = who; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
   close: function () { if (sheetView === 'intro') D.intro = true; acknowledgeLevel(); closeSheet(); openLevelNotice(); },

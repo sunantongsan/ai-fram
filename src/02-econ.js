@@ -50,7 +50,7 @@ function dayStart(t, live) {
   if (s === 0 && D.day > 0) yearEnd();
   // barn losses: rats and weevils (หนู, มอด)
   if (D.barn.kg > 0) {
-    var lost = D.barn.kg * (D.up.cat ? 0.002 : 0.01);
+    var lost = D.barn.kg * barnLossRate();
     D.barn.kg -= lost;
     if (lost >= 5) addNews('หนูกับมอดกินข้าวในยุ้งไป ' + fmt(lost) + ' กก.' + (D.up.cat ? '' : ' (มีแมวเฝ้ายุ้งจะลดลงมาก)'), '🐀');
   }
@@ -104,11 +104,27 @@ function buyItem(key, atCoop) {
   if (!spend(itemPrice(key, atCoop))) return false;
   D.inv[key] = (D.inv[key] || 0) + 1; return true;
 }
+function robotSlots() { return D.up.house ? 2 : 1; }
+function yardCapacity() { return D.up.yard ? 2250 : YARD_CAP; }
+function barnLossRate() { return (D.up.cat ? 0.002 : 0.01) * (D.up.barn ? 0.5 : 1); }
+function upgradeFacility(key, plotId) {
+  var facility = FACILITIES[key];
+  if (!facility || D.lvl < facility.lvl) return false;
+  if (key === 'field') {
+    var plot = D.plots[plotId];
+    if (!plot || !plot.owned || plot.improved || !spend(facility.price)) return false;
+    plot.improved = true;
+  } else {
+    if (D.up[key] || !spend(facility.price)) return false;
+    D.up[key] = 1;
+  }
+  return true;
+}
 function buyUpgrade(key) {
   var u = UPGRADES[key];
   var count = Number(D.up[key]) || 0;
   if (key === 'robot' && ROBOT_LAUNCH_PROMO && !count) return false;
-  if (count >= (key === 'robot' ? 2 : 1) || D.lvl < u.lvl || !spend(u.price)) return false;
+  if (count >= (key === 'robot' ? robotSlots() : 1) || D.lvl < u.lvl || !spend(u.price)) return false;
   D.up[key] = count + 1; gainXp(20); return true;
 }
 

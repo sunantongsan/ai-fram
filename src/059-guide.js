@@ -55,9 +55,18 @@ function unlocksFor(from, through, gift) {
     Object.keys(UPGRADES).forEach(function (key) {
       var u = UPGRADES[key];
       if (u.lvl !== level) return;
-      if (key === 'robot' && gift) items.push('🎁 ได้รับเจ้าหัวมันฟรี 1 ตัว • ตัวที่สองซื้อที่บ้านลุงมี ' + baht(u.price));
+      if (key === 'robot' && gift) items.push('🎁 ได้รับเจ้าหัวมันฟรี 1 ตัว • ต่อเติมบ้านแล้วซื้อตัวที่สองได้ในราคา ' + baht(u.price));
       else items.push(u.icon + ' ' + u.name + ' • ซื้อที่บ้านลุงมี ' + baht(u.price));
       if (!links.some(function (l) { return l.view === 'shop'; })) addLink('shop', null, 'ไปบ้านลุงมี');
+    });
+    Object.keys(FACILITIES).forEach(function (key) {
+      var f = FACILITIES[key];
+      if (f.lvl !== level) return;
+      var location = key === 'field' ? 'ที่แปลงนาของคุณ' : key === 'house' ? 'ที่บ้านลุงมี' : 'ที่ยุ้งฉางและลานตาก';
+      items.push(f.name + ' ' + location + ' • ' + baht(f.price) + ' • ' + f.benefit);
+      var view = key === 'field' ? 'plot' : key === 'house' ? 'shop' : 'barn';
+      var arg = key === 'field' ? 0 : null;
+      if (!links.some(function (l) { return l.view === view && l.arg === arg; })) addLink(view, arg, location);
     });
     PLOT_BUY.forEach(function (offer, index) {
       if (offer && offer.lvl === level) {
