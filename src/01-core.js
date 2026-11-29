@@ -49,7 +49,7 @@ var GEM_PACKS = {
   tui_gems_80000:  { name: 'หีบเพชรเล็ก', gems: 80000, priceThb: 399 },
   tui_gems_170000: { name: 'หีบเพชรใหญ่', gems: 170000, priceThb: 799 }
 };
-var GEM_EXCHANGE = { gems: 5000, money: 30000 };
+var FARM_MONEY_PER_GEM = 6;
 // Items. price = normal shop price; coop members pay 20% less at the co-op.
 var ITEMS = {
   seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 ไร่' },

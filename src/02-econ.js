@@ -104,10 +104,17 @@ function buyItem(key, atCoop) {
   if (!spend(itemPrice(key, atCoop))) return false;
   D.inv[key] = (D.inv[key] || 0) + 1; return true;
 }
-function exchangeGemLot() {
-  if (!Number.isSafeInteger(D.gems) || D.gems < GEM_EXCHANGE.gems) return false;
-  D.gems -= GEM_EXCHANGE.gems;
-  D.money += GEM_EXCHANGE.money;
+function exchangeCredit(gems) {
+  var credit = gems * FARM_MONEY_PER_GEM;
+  if (!Number.isSafeInteger(gems) || gems < 1 || !Number.isSafeInteger(D.gems) || gems > D.gems ||
+      !Number.isSafeInteger(credit) || !Number.isSafeInteger(D.money + credit)) return 0;
+  return credit;
+}
+function exchangeGems(gems) {
+  var credit = exchangeCredit(gems);
+  if (!credit) return false;
+  D.gems -= gems;
+  D.money += credit;
   return true;
 }
 

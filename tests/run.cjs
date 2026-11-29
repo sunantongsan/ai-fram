@@ -250,14 +250,18 @@ ok(g("D.threshLots.length===1 && D.threshLots[0].at===gt+40000 && D.dryerLot===n
 g("D.lvl=2;sellMill(100,gt);sellCoop(100,gt);sellCoop(50,gt);var mill=waitForKind('mill');var receipts=farmWaits(gt).filter(w=>w.location==='coop');var receipt=D.coop.pending[0];var cash=D.money;var payment=Math.round(D.mill.queue.value)+D.coop.pending[1].amt;ACT.rushVideo(mill.id);farmAdResult('earned');ACT.rushGems(receipts[1].id);ACT.rushConfirm(receipts[1].id);ACT.rushConfirm(receipts[1].id);save();D=loadSave()");
 ok(g("!D.mill.queue && D.money===cash+payment && D.coop.pending.length===1 && D.coop.pending[0].amt===receipt.amt"), 'mill and selected co-op receipt settle exactly once across reload');
 g("D=freshSave();ensureMarket(now());openSheet('shop');var fromShop=sheetHtml;openSheet('waits');var fromWallet=sheetHtml;ACT.openGemPacks();var shelf=sheetHtml;ACT.exchangeOffer();ACT.exchangeApply()");
-ok(g("fromShop.includes('openGemPacks') && fromWallet.includes('openGemPacks') && Object.values(GEM_PACKS).every(p=>shelf.includes(fmt(p.gems)+' เพชร')) && !shelf.includes('data-act=\"buy') && sheetView==='gemPacks' && D.gems===100 && D.money===1500"), 'both routes preview the packs without a checkout or a starter-balance exchange');
+ok(g("fromShop.includes('openGemPacks') && fromWallet.includes('openExchange') && fromShop.includes('openExchange') && !shelf.includes('exchangeOffer') && Object.values(GEM_PACKS).every(p=>shelf.includes(fmt(p.gems)+' เพชร')) && !shelf.includes('data-act=\"buy') && sheetView==='gemPacks' && D.gems===100 && D.money===1500"), 'shop and wallet link directly to exchange while the pack catalogue stays separate');
 ok(g("Object.values(GEM_PACKS).map(p=>p.priceThb).join(',')==='30,59,99,199,399,799' && Object.values(GEM_PACKS).map(p=>p.gems).join(',')==='5000,10500,18000,38000,80000,170000' && Object.values(GEM_PACKS).every(p=>shelf.includes('>'+fmt(p.priceThb)+' บาท<'))"), 'all six Thai reference prices and scaled gem grants appear in the preview');
-g("D.gems=4999;var cashBefore=D.money;ACT.exchangeOffer()");
-ok(g("sheetView==='gemPacks' && !exchangeGemLot() && D.gems===4999 && D.money===cashBefore"), 'underfunded exchange preserves both balances');
-g("D.gems=10000;ACT.exchangeOffer();ACT.openGemPacks();ACT.exchangeApply()");
-ok(g("D.gems===10000 && D.money===cashBefore"), 'cancelling never changes the wallet');
-g("ACT.exchangeOffer();ACT.exchangeApply();ACT.exchangeApply();D=loadSave()");
-ok(g("D.gems===5000 && D.money===cashBefore+30000 && D.stats.earned===0"), 'confirmed exchange debits one lot, credits it exactly once and survives reload');
+g("ACT.openExchange();var cashBefore=D.money;");
+ok(g("!sheetHtml.includes('gem-pack') && sheetHtml.includes('exchange-amount') && ![0,-1,1.2,101,Infinity,NaN].some(exchangeGems) && D.gems===100 && D.money===cashBefore"), 'standalone exchange rejects invalid or unaffordable amounts');
+g("['-1','1.2','1e1','1a','2,3',''].forEach(s=>{$('exchange-amount').value=s;ACT.exchangeOffer()})");
+ok(g("sheetView==='exchange' && D.gems===100"), 'invalid text never reaches confirmation');
+g("$('exchange-amount').value='๓๗';ACT.exchangeOffer();var shown=sheetHtml;ACT.editExchange();ACT.exchangeApply()");
+ok(g("sheetView==='exchange' && shown.includes('222 เงินฟาร์ม') && sheetHtml.includes('value=\"37\"') && D.gems===100 && D.money===cashBefore"), 'editing preserves the entered amount without spending');
+g("$('exchange-amount').value='37';ACT.exchangeOffer();ACT.exchangeApply();ACT.exchangeApply();D=loadSave()");
+ok(g("D.gems===63 && D.money===cashBefore+222 && D.stats.earned===0"), 'custom exchange is charged exactly once and survives reload');
+g("D.gems=5000");
+ok(g("exchangeGems(5000) && D.gems===0 && D.money===cashBefore+222+30000"), 'full balance converts at the agreed rate');
 ok(!g('window.farmError'), 'no runtime error');
 if (fail) { console.log(fail + ' failed'); process.exit(1); }
 console.log('all passed');

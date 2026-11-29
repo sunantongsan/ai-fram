@@ -64,14 +64,15 @@ a[data-act]{color:#c0412f;font-weight:900;padding:0 4px}
 body:has(#sheet.open) #goal{display:none}
 .sh-body .lesson-line{border-left:3px solid #b88a34;background:#f5eaca;padding:5px 8px}.btn.lesson-target{outline:3px solid #905413;outline-offset:1px}
 #gem-wallet{pointer-events:auto;background:#e9f7ff;border-color:#68b8d1;color:#14556d}#gem-wallet i{display:inline-block;width:12px;height:10px;background:linear-gradient(125deg,#4ac9ec 30%,#168bbd 31%,#50c7e9 70%);clip-path:polygon(20% 0,80% 0,100% 32%,50% 100%,0 32%)}
-.wait-card{border-left:4px solid #4f9eab}.wait-card .row{margin-bottom:2px}.gem-packs{display:grid;gap:6px}.gem-pack{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border:1px solid #a4cbd6;border-radius:10px;background:#f2fcff;color:#194f61}.gem-pack strong{display:block;font-variant-numeric:tabular-nums}
+.wait-card{border-left:4px solid #4f9eab}.wait-card .row{margin-bottom:2px}#money-pill{pointer-events:auto}#money-pill small{color:#765217;border-left:1px solid #dac184;padding-left:4px}.exchange-input{display:block;width:100%;margin:5px 0;padding:9px 12px;border:2px solid #a7c6a2;border-radius:10px;font:inherit;font-size:18px;user-select:text}.exchange-output{font-size:17px;font-weight:700}
+.gem-packs{display:grid;gap:6px}.gem-pack{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border:1px solid #a4cbd6;border-radius:10px;background:#f2fcff;color:#194f61}.gem-pack strong{display:block;font-variant-numeric:tabular-nums}
 .machine-pic{display:block;width:100%;height:70px;object-fit:contain;margin:3px auto 7px}</style>
 </head>
 <body>
 <canvas id="world"></canvas>
 <div id="top">
   <button class="lv" id="lvl" aria-label="ดูเลเวลและแผนพัฒนาฟาร์ม">1</button><div class="xp"><i id="xpfill"></i></div>
-  <span class="pill" id="money-pill">💰 <span id="money">0</span></span>
+  <button type="button" class="pill" id="money-pill" aria-label="แลกเพชรเป็นเงินฟาร์ม">💰 <span id="money">0</span><small>แลก</small></button>
   <button class="pill" id="gem-wallet" aria-label="ดูเพชรและเวลางาน"><i aria-hidden="true"></i>เพชร <strong id="gems">0</strong></button>
   <span class="pill">🌱 <span id="inv-seed">0</span></span>
   <span class="pill">🧪 <span id="inv-fert">0</span></span>

@@ -90,6 +90,8 @@ function boot() {
   var down = null;
   cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
+  $('money-pill').addEventListener('click', function () { openSheet('exchange'); });
+  $('sheet').addEventListener('input', function (event) { if (event.target.id === 'exchange-amount') syncExchangeForm(); });
   $('gem-wallet').addEventListener('click', function () { openSheet('waits'); });
   $('work-clock').addEventListener('click', function () { openSheet('clock'); });
   $('goal').addEventListener('click', openLessonTarget);

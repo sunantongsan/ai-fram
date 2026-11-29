@@ -51,7 +51,7 @@ var GEM_PACKS = {
   tui_gems_80000:  { name: 'หีบเพชรเล็ก', gems: 80000, priceThb: 399 },
   tui_gems_170000: { name: 'หีบเพชรใหญ่', gems: 170000, priceThb: 799 }
 };
-var GEM_EXCHANGE = { gems: 5000, money: 30000 };
+var FARM_MONEY_PER_GEM = 6;
 // Items. price = normal shop price; coop members pay 20% less at the co-op.
 var ITEMS = {
   seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 ไร่' },
@@ -259,10 +259,17 @@ function buyItem(key, atCoop) {
   if (!spend(itemPrice(key, atCoop))) return false;
   D.inv[key] = (D.inv[key] || 0) + 1; return true;
 }
-function exchangeGemLot() {
-  if (!Number.isSafeInteger(D.gems) || D.gems < GEM_EXCHANGE.gems) return false;
-  D.gems -= GEM_EXCHANGE.gems;
-  D.money += GEM_EXCHANGE.money;
+function exchangeCredit(gems) {
+  var credit = gems * FARM_MONEY_PER_GEM;
+  if (!Number.isSafeInteger(gems) || gems < 1 || !Number.isSafeInteger(D.gems) || gems > D.gems ||
+      !Number.isSafeInteger(credit) || !Number.isSafeInteger(D.money + credit)) return 0;
+  return credit;
+}
+function exchangeGems(gems) {
+  var credit = exchangeCredit(gems);
+  if (!credit) return false;
+  D.gems -= gems;
+  D.money += credit;
   return true;
 }
 
@@ -1836,6 +1843,7 @@ function refreshSheet(force) {
     sheet.innerHTML = html;
     if (scrollTop) sheet.querySelector('.sh-body').scrollTop = scrollTop;
   }
+  if (sheetView === 'exchange') syncExchangeForm();
 }
 var activeLesson = null;
 function btn(act, arg, text, cls, disabled) {
@@ -1928,7 +1936,21 @@ function waitCard(w) {
 function waitsAt(t, location, arg) {
   return farmWaits(t).filter(function (w) { return w.location === location && (location !== 'plot' || w.arg === arg); }).map(waitCard).join('');
 }
-function exchangeLabel() { return fmt(GEM_EXCHANGE.gems) + ' เพชร → ' + fmt(GEM_EXCHANGE.money) + ' เงินฟาร์ม'; }
+function enteredGems() {
+  var raw = $('exchange-amount').value;
+  if (typeof raw !== 'string') return 0;
+  var digits = raw.trim().replace(/[๐-๙]/g, function (ch) { return String(ch.charCodeAt(0) - 0x0e50); });
+  return /^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(digits) ? Number(digits.replace(/,/g, '')) : 0;
+}
+function syncExchangeForm() {
+  var amount = enteredGems(), credit = exchangeCredit(amount);
+  var reason = amount > D.gems ? 'เพชรไม่พอ' : 'กรอกจำนวนเต็มตั้งแต่ 1 เพชร';
+  $('exchange-balance').textContent = fmt(D.gems);
+  var message = credit ? 'จะได้รับ ' + fmt(credit) + ' เงินฟาร์ม' :
+    ($('exchange-amount').value ? reason : 'กรอกจำนวนเพชรเพื่อดูเงินที่จะได้รับ');
+  if ($('exchange-result').textContent !== message) $('exchange-result').textContent = message;
+  $('exchange-next').disabled = !credit;
+}
 var VIEWS = {
   gemPacks: function () {
     var cards = Object.keys(GEM_PACKS).map(function (productId) {
@@ -1936,20 +1958,26 @@ var VIEWS = {
       return '<div class="gem-pack"><span>' + pack.name + '<strong>' + fmt(pack.gems) + ' เพชร</strong></span><b>' +
         fmt(pack.priceThb) + ' บาท</b></div>';
     }).join('');
-    var exchange = '<h4>แลกเพชรที่มีเป็นเงินฟาร์ม</h4><p>' + exchangeLabel() + '</p>' +
-      btn('exchangeOffer', '', 'แลก 1 ครั้ง', '', D.gems < GEM_EXCHANGE.gems);
     return { title: '💎 แพ็กเพชร', body: '<p>เพชรของคุณ <b>' + fmt(D.gems) + '</b></p>' +
       '<h4>แพ็กที่เตรียมเปิดขาย</h4><div class="gem-packs">' + cards + '</div>' +
-      '<p class="note">ราคาที่แสดงเป็นราคาอ้างอิงสำหรับประเทศไทย ยังไม่เปิดรับชำระเงิน</p>' + exchange };
+      '<p class="note">ราคาที่แสดงเป็นราคาอ้างอิงสำหรับประเทศไทย ยังไม่เปิดรับชำระเงิน</p>' };
   },
-  exchangeConfirm: function () {
-    return { title: 'ยืนยันแลกเพชร', body: '<p>' + exchangeLabel() + '</p><p>เพชรคงเหลือหลังแลก ' +
-      fmt(Math.max(0, D.gems - GEM_EXCHANGE.gems)) + '</p><div class="row">' +
-      btn('exchangeApply', '', 'ยืนยันแลก', 'gold', D.gems < GEM_EXCHANGE.gems) + btn('openGemPacks', '', 'กลับ', '') + '</div>' };
+  exchange: function (previous) {
+    var value = Number.isSafeInteger(previous) && previous > 0 ? previous : '';
+    return { title: 'แลกเพชรเป็นเงินฟาร์ม', body: '<p>คุณมี <b id="exchange-balance"></b> เพชร · 1 เพชร = ' +
+      FARM_MONEY_PER_GEM + ' เงินฟาร์ม</p><label for="exchange-amount">จำนวนเพชรที่ต้องการแลก</label>' +
+      '<input class="exchange-input" id="exchange-amount" type="text" inputmode="numeric" autocomplete="off" placeholder="กรอกจำนวนเพชร" value="' + value + '">' +
+      '<p id="exchange-result" class="exchange-output" aria-live="polite"></p>' +
+      '<button type="button" class="btn gold" id="exchange-next" data-act="exchangeOffer" disabled>ตรวจยอดก่อนแลก</button>' };
+  },
+  exchangeConfirm: function (amount) {
+    return { title: 'ยืนยันแลกเพชร', body: '<p>ใช้ <b>' + fmt(amount) + ' เพชร</b> รับ <b>' +
+      fmt(amount * FARM_MONEY_PER_GEM) + ' เงินฟาร์ม</b></p><p>เหลือ ' + fmt(Math.max(0, D.gems - amount)) + ' เพชรหลังแลก</p><div class="row">' +
+      btn('exchangeApply', '', 'ยืนยันแลก', 'gold', !exchangeCredit(amount)) + btn('editExchange', '', 'แก้จำนวน', '') + '</div>' };
   },
   waits: function (arg, t) {
     var list = farmWaits(t);
-    return { title: '💎 เพชรและเวลางาน', body: '<p><b>มี ' + fmt(D.gems) + ' เพชร</b></p>' + btn('openGemPacks', '', 'แพ็กเพชรและแลกเงินฟาร์ม', '') +
+    return { title: '💎 เพชรและเวลางาน', body: '<p><b>มี ' + fmt(D.gems) + ' เพชร</b></p>' + btn('openExchange', '', 'แลกเพชรเป็นเงินฟาร์ม', 'gold') +
       (list.length ? '<p class="note">เลือกงานที่จะเร่ง · ใช้ 1 เพชรต่อเวลาที่เหลือ 1 นาที เศษนาทีปัดขึ้น หรือดูวิดีโอให้จบ</p>' +
         list.map(waitCard).join('') : '<p>ยังไม่มีงานที่ต้องรอ เมื่อสั่งงาน ปลูกข้าว หรือนำข้าวไปขาย เวลาจะขึ้นที่นี่</p>') +
       btn('openClock', '', 'เปิดนาฬิกาทำงานอัตโนมัติ', '') };
@@ -2109,7 +2137,7 @@ var VIEWS = {
   shop: function (a, t) {
     var body = '<div class="row">' + ['seed', 'fert'].map(function (k) { return btn('buy', k, ITEMS[k].icon + ' ' + ITEMS[k].name + '<small>' + baht(itemPrice(k)) + ' · มี ' + D.inv[k] + '</small>', '', D.money < itemPrice(k)); }).join('') + '</div>';
     if (D.fertCost > 1) body += '<p class="note warn">ปุ๋ยแพงช่วงนี้ — ใช้ปุ๋ยคอกจากเจ้าทุยแทนได้ (มี ' + D.inv.dung + ')</p>';
-    body += '<div class="row">' + btn('openGemPacks', '', '💎 แพ็กเพชรและแลกเงินฟาร์ม', '') +
+    body += '<div class="row">' + btn('openExchange', '', 'แลกเพชรเป็นเงินฟาร์ม', 'gold') + btn('openGemPacks', '', '💎 แพ็กเพชร', '') +
       btn('openClock', '', '⏱ นาฬิกาทำงาน · ทำนาอัตโนมัติ') + '</div>';
     body += machineShelf() + facilityCard('house');
     var available = Object.keys(UPGRADES);
@@ -2162,13 +2190,21 @@ function queueHtml(t, only) {
 
 var ACT = {
   openGemPacks: function () { openSheet('gemPacks'); },
+  openExchange: function () { openSheet('exchange'); },
+  editExchange: function () { if (sheetView === 'exchangeConfirm') openSheet('exchange', sheetArg); },
   exchangeOffer: function () {
-    if (sheetView === 'gemPacks' && D.gems >= GEM_EXCHANGE.gems) openSheet('exchangeConfirm');
+    if (sheetView !== 'exchange') return;
+    var gems = enteredGems();
+    if (exchangeCredit(gems)) openSheet('exchangeConfirm', gems);
   },
   exchangeApply: function () {
     if (sheetView !== 'exchangeConfirm') return;
-    if (exchangeGemLot()) { save(); toast('ได้รับเงินฟาร์ม ' + fmt(GEM_EXCHANGE.money), 'gold'); }
-    openSheet('gemPacks');
+    var gems = sheetArg;
+    if (exchangeGems(gems)) {
+      save();
+      toast('แลก ' + fmt(gems) + ' เพชร ได้ ' + fmt(gems * FARM_MONEY_PER_GEM) + ' เงินฟาร์ม', 'gold');
+    }
+    openSheet('exchange');
   },
   rushGems: function (id) {
     var w = currentWait(id);
@@ -2372,6 +2408,8 @@ function boot() {
   var down = null;
   cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; });
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
+  $('money-pill').addEventListener('click', function () { openSheet('exchange'); });
+  $('sheet').addEventListener('input', function (event) { if (event.target.id === 'exchange-amount') syncExchangeForm(); });
   $('gem-wallet').addEventListener('click', function () { openSheet('waits'); });
   $('work-clock').addEventListener('click', function () { openSheet('clock'); });
   $('goal').addEventListener('click', openLessonTarget);
