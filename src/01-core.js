@@ -36,6 +36,13 @@ var UPGRADES = {
   cat:    { name: 'แมวเฝ้ายุ้ง', icon: '🐈', price: 1500, lvl: 3, desc: 'ลดหนูและมอดในยุ้งฉาง' },
   pump:   { name: 'เครื่องสูบน้ำ', icon: '🚿', price: 3500, lvl: 4, desc: 'ไขน้ำเร็ว + หน้าแล้งน้ำลดช้าลง' },
 };
+// One purchase upgrades a facility from tier 1 to tier 2.
+var FACILITIES = {
+  house: { name: 'ต่อเติมบ้านลุงมี', lvl: 3, price: 4500, benefit: 'เพิ่มที่พักหุ่นจาก 1 เป็น 2 ตัว' },
+  field: { name: 'ปรับคันนาและบำรุงดิน', lvl: 3, price: 2200, benefit: 'ผลผลิตพื้นฐานแปลงนี้เพิ่ม 10%' },
+  barn: { name: 'เสริมพื้นและผนังยุ้ง', lvl: 3, price: 3500, benefit: 'ลดข้าวที่เสียจากหนูและมอดลงครึ่งหนึ่ง' },
+  yard: { name: 'ขยายลานตาก', lvl: 4, price: 4000, benefit: 'เพิ่มพื้นที่ตากจาก 1,500 เป็น 2,250 กก.' }
+};
 // Next era, shown locked so players see where the farm is heading.
 var NEXT_ERA = [
   { icon: '🚜', name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6 },
@@ -56,7 +63,7 @@ function newPlot(i) { return { id: i, owned: i < 3, st: 'dry', p: 0, water: 0, w
 function freshSave() {
   var t = now();
   return {
-    v: 1, start: t, last: t, money: 1500, gems: 0, clockFrom: 0, clockUntil: 0, xp: 0, lvl: 1,
+    v: 1, start: t, last: t, money: 1500, gems: 100, starterGemsGranted: true, clockFrom: 0, clockUntil: 0, xp: 0, lvl: 1,
     inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
@@ -82,6 +89,12 @@ function loadSave() {
     if (raw) {
       var s = JSON.parse(raw);
       if (s && s.v === 1) {
+        // Existing farms get the welcome gems once, including farms with a zero balance.
+        if (!s.starterGemsGranted) {
+          s.gems = (Number(s.gems) || 0) + 100;
+          s.starterGemsGranted = true;
+        }
+        if (s.up && s.up.robot >= 2) s.up.house = 1;
         var f = freshSave();
         for (var k in f) if (s[k] === undefined) s[k] = f[k];
         if (!Array.isArray(s.tasks.robot)) s.tasks.robot = [];

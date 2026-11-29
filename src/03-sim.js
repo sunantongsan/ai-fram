@@ -95,7 +95,7 @@ function finishJob(q, t) {
   }
 }
 function plotYield(p, t) {
-  var y = BASE_YIELD * (1 + p.fert) * (1 - 0.08 * p.weeds);
+  var y = BASE_YIELD * (p.improved ? 1.1 : 1) * (1 + p.fert) * (1 - 0.08 * p.weeds);
   y *= Math.max(0.6, 1 - (p.stress / GROW_MS) * 0.6);
   var late = Math.max(0, t - p.ripeAt - DAY_MS);              // grains shatter if left too long
   y *= Math.max(0.6, 1 - late / 60000 * 0.02);
@@ -222,7 +222,7 @@ function yardTick(t, dt) {
   while (y.dryT >= DRY_STEP_MS && y.moist > DRY_MIN) { y.dryT -= DRY_STEP_MS; y.moist = Math.max(DRY_MIN, y.moist - 1); }
 }
 function toYard() {
-  var room = YARD_CAP - D.yard.kg, kg = Math.min(room, D.barn.kg);
+  var room = yardCapacity() - D.yard.kg, kg = Math.min(room, D.barn.kg);
   if (kg < 1) return 0;
   var y = D.yard, tot = y.kg + kg;
   y.moist = (y.moist * y.kg + D.barn.moist * kg) / tot; y.kg = tot;

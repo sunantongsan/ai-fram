@@ -83,7 +83,7 @@ function drawYard(t) {
     g.fillStyle = '#d9d2c3'; rr(y.x - y.w / 2, y.y - y.h / 2, y.w, y.h, 8); g.fill();
     g.strokeStyle = '#bfb6a4'; g.lineWidth = 2; g.stroke();
     if (has) {
-      var full = D.yard.kg / YARD_CAP;
+      var full = D.yard.kg / yardCapacity();
       g.fillStyle = D.yard.moist > 16 ? '#d8b04a' : '#f0cf5c';
       for (var i = 0; i < 14 * full + 2; i++) { var px = y.x - y.w / 2 + 10 + (i * 37 % (y.w - 20)), py = y.y - y.h / 2 + 10 + (i * 23 % (y.h - 20)); ell(px, py, 12, 6, g.fillStyle); }
       if (t < D.rain) { g.fillStyle = 'rgba(80,120,170,.35)'; rr(y.x - y.w / 2, y.y - y.h / 2, y.w, y.h, 8); g.fill(); }
