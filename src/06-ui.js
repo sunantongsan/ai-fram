@@ -95,8 +95,8 @@ var STATE_NAME = { dry: 'ดินแห้ง', stubble: 'ตอซัง (เ�
 var VIEWS = {
   intro: function () {
     return { title: '🌾 Tui Farm ทุยฟาร์ม', body:
-      '<div class="talk"><div class="face">👨‍🌾</div><p><b>ลุงมี:</b> สวัสดีหลานเอ๊ย! นี่คือนา 3 ไร่ของบ้านเรา กับเพื่อนคู่ใจ <b>เจ้าทุย</b> 🐃</p></div>' +
-      '<div class="talk"><div class="face">🐃</div><p><b>เจ้าทุย:</b> มอออ~ (แตะตัวข้าเพื่อลูบหัวนะ ข้าจะทำงานเร็วขึ้น)</p></div>' +
+      '<div class="talk"><img class="face" src="assets/farmer_front.webp" alt=""><p><b>ลุงมี:</b> สวัสดีหลานเอ๊ย! นี่คือนา 3 ไร่ของบ้านเรา กับเพื่อนคู่ใจ <b>เจ้าทุย</b> 🐃</p></div>' +
+      '<div class="talk"><img class="face" src="assets/tui_happy.webp" alt=""><p><b>เจ้าทุย:</b> มอออ~ (แตะตัวข้าเพื่อลูบหัวนะ ข้าจะทำงานเร็วขึ้น)</p></div>' +
       '<p class="note">ไถ → ดำนา → ดูแลน้ำ → เกี่ยว → ตาก → ขายให้โรงสีหรือสหกรณ์ เก็บเงินขยายนา แล้วพาฟาร์มไปสู่ยุคไฮเทค!</p>' +
       btn('start', '', '🌱 เริ่มทำนา', 'green big') };
   },
