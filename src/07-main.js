@@ -3,8 +3,15 @@ var lastFrame = 0, lastSave = 0, paused = false;
 
 function hitTest(x, y) {
   var t = now();
-  var b = W.buffalo; if (Math.abs(x - b.x) < 34 && y < b.y + 8 && y > b.y - 60) return { k: 'tui' };
-  var f = W.farmer; if (t >= D.help.awayUntil && Math.abs(x - f.x) < 16 && y < f.y + 6 && y > f.y - 58) return { k: 'farmer' };
+  // When workers cross, hit-test the one drawn in front first.
+  for (var k = drawOrder.length - 1; k >= 0; k--) {
+    var who = drawOrder[k], w = W[who];
+    if (who === 'farmer' && t < D.help.awayUntil) continue;
+    var half = who === 'buffalo' ? 34 : who === 'robot' ? 21 : 16;
+    if (Math.abs(x - w.x) < half && y > w.y - 58 && y < w.y + 6) {
+      return { k: who === 'buffalo' ? 'tui' : who };
+    }
+  }
   for (var i = 0; i < D.plots.length; i++) { var r = L.plot(i); if (x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) return { k: 'plot', i: i }; }
   if (Math.abs(x - L.house.x) < 62 && y > L.house.y - 80 && y < L.house.y + 46) return { k: 'shop' };
   if (Math.abs(x - L.barn.x) < 50 && y > L.barn.y - 70 && y < L.barn.y + 50) return { k: 'barn' };
@@ -47,7 +54,7 @@ function boot() {
   D = loadSave();
   var t = now();
   if (!D.market) { D.day = dayIndex(t) - 1; ensureMarket(t); addNews('ยินดีต้อนรับสู่หมู่บ้าน! ราคาข้าวที่โรงสีเปลี่ยนทุกวัน ดูข่าวก่อนขายนะ', '🌾'); }
-  ['farmer', 'buffalo'].forEach(function (k) { W[k].x = L.home[k].x; W[k].y = L.home[k].y; });
+  Object.keys(W).forEach(function (k) { W[k].x = L.home[k].x; W[k].y = L.home[k].y; });
   var away = t - (D.last || t), report = null;
   if (away > 60000) report = catchUp(D.last, t);
   else ensureMarket(t);

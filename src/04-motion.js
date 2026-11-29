@@ -9,9 +9,9 @@ function actorPose(name, row, phase, w, size, fallback) {
   g.drawImage(img, frame * cell, row * cell, cell, cell, -size / 2, -size * 0.91, size, size);
   g.restore();
 }
-function drawFarmer(t) {
-  var w = W.farmer;
-  if (t < D.help.awayUntil) return;
+function drawFieldHand(t, who) {
+  var w = W[who], robot = who === 'robot';
+  if (!robot && t < D.help.awayUntil) return;
   var clip = w.moving ? (w.back ? 'back' : 'walk') : 'idle';
   var phase = w.moving ? w.distance / 31 : t / 2500;
   if (w.working && w.job) {
@@ -32,7 +32,8 @@ function drawFarmer(t) {
     }
   }
   shadow(w.x, w.y, 12);
-  actorPose('farmer_motion', FARMER_ROWS.indexOf(clip), phase, w, 68, clip === 'back' ? 'farmer_back' : 'farmer_front');
+  actorPose(robot ? 'robot_motion' : 'farmer_motion', FARMER_ROWS.indexOf(clip), phase, w,
+    robot ? 64 : 68, robot ? 'robot_front' : clip === 'back' ? 'farmer_back' : 'farmer_front');
   if (t < D.help.until) label(w.x, w.y - 65, '🤝 ลงแขก x3', '#fff', '#2f7d3a');
 }
 function drawBuffalo(t) {
@@ -71,7 +72,9 @@ function tillProgress(r, progress) {
   }
 }
 function drawPaddy(p, r, t) {
-  var work = W.farmer.job, sow = work && work.plot === p.id && work.kind === 'plant';
+  var work = W.farmer.job;
+  if (!work || work.plot !== p.id || !rowWork(work.kind)) work = W.robot.job;
+  var sow = work && work.plot === p.id && work.kind === 'plant';
   var cut = work && work.plot === p.id && work.kind === 'harvest';
   var crop = p.st === 'grow' || p.st === 'ripe';
   var ground = crop || sow ? (cut ? 'field_stubble' : 'rice_ground') : fieldKey(p);

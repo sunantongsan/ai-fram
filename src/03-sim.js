@@ -4,7 +4,7 @@
 // World layout (logical units, 400 x 760). Shared with the renderer.
 var L = {
   house: { x: 72, y: 150 }, yard: { x: 200, y: 162, w: 112, h: 58 }, barn: { x: 336, y: 148 },
-  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 } },
+  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 }, robot: { x: 269, y: 218 } },
   plot: function (i) { var c = i % 2, r = (i / 2) | 0; return { x: 22 + c * 182, y: 250 + r * 122, w: 174, h: 110 }; },
   mill: { x: 92, y: 668 }, coop: { x: 310, y: 668 }, road: 612,
 };
@@ -21,7 +21,11 @@ var JOB = {
 };
 
 // Live (non-saved) worker positions for walking.
-var W = { farmer: { x: 92, y: 200, face: 1, moving: false, working: false }, buffalo: { x: 138, y: 204, face: 1, moving: false, working: false } };
+var WORKER_NAME = { farmer: 'ลุงมี', buffalo: 'เจ้าทุย', robot: 'เจ้าหัวมัน' };
+var W = {};
+Object.keys(L.home).forEach(function (who) {
+  W[who] = { x: L.home[who].x, y: L.home[who].y, face: 1, moving: false, working: false };
+});
 var WALK = 70; // units per second
 
 function workerSpeed(who, t) {
@@ -56,11 +60,13 @@ function queuedOn(plotId, kind) {
   for (var w in D.tasks) for (var i = 0; i < D.tasks[w].length; i++) { var q = D.tasks[w][i]; if (q.plot === plotId && q.kind === kind) return true; }
   return false;
 }
-function order(kind, plotId) {
+function order(kind, plotId, fieldHand) {
   var p = D.plots[plotId], why = canDo(kind, p);
   if (why) return why;
-  var who = JOB[kind].who, q = D.tasks[who];
-  if (q.length >= 4) return (who === 'farmer' ? 'ลุงมี' : 'เจ้าทุย') + 'มีงานเต็มคิวแล้ว (4 งาน)';
+  var who = JOB[kind].who;
+  if (who === 'farmer' && fieldHand === 'robot') who = 'robot';
+  var q = D.tasks[who];
+  if (q.length >= 4) return WORKER_NAME[who] + 'มีงานเต็มคิวแล้ว (4 งาน)';
   if (kind === 'plant') D.inv.seed--;                     // reserve materials when ordering
   var useDung = false;
   if (kind === 'fert') { if (D.inv.fert > 0) D.inv.fert--; else { D.inv.dung--; useDung = true; } }
@@ -129,7 +135,7 @@ function workerTick(who, t, dt) {
   var target = L.home[who], length = q ? jobTime(q.kind) : 0;
   if (q) {
     target = rowWork(q.kind) ? fieldPosition(q.plot, q.done / length, q.kind) : plotCenter(q.plot);
-    if (!rowWork(q.kind)) { target.x += 22; target.y += 6; }
+    if (!rowWork(q.kind)) { target.x += who === 'robot' ? -22 : 22; target.y += 6; }
   }
   if (!q || w.job !== q) {
     w.job = null;
@@ -143,7 +149,7 @@ function workerTick(who, t, dt) {
     }
   }
   if (!q) return;
-  if (canDoAtWork(q)) { D.tasks[who].shift(); refund(q); return; }
+  if (canDoAtWork(q)) { D.tasks[who].shift(); w.job = null; refund(q); return; }
   w.job = q; w.working = true;
   q.done += dt * workerSpeed(who, t);
   if (rowWork(q.kind)) {
@@ -236,6 +242,7 @@ function tick(t, dt) {
   fieldEvents(t, dt);
   workerTick('farmer', t, dt);
   workerTick('buffalo', t, dt);
+  workerTick('robot', t, dt);
   yardTick(t, dt);
   buffaloTick(t, dt);
 }

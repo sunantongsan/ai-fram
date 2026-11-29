@@ -59,7 +59,7 @@ function goalText(t) {
   if (P.some(function (p) { return p.st === 'ripe'; })) return '🌾 ข้าวสุกแล้ว! แตะแปลงนาแล้วสั่งลุงมี "เกี่ยวข้าว"';
   if (P.some(function (p) { return p.st === 'grow' && p.water <= 25; })) return '💧 นาน้ำแห้ง ข้าวโตช้า — แตะแปลงแล้ว "ไขน้ำ"';
   if (!D.stats.plowed) return '👉 แตะแปลงนา แล้วให้เจ้าทุยไถนา';
-  if (!D.stats.planted) return '👉 ไถแล้ว! ให้ลุงมีดำนา (ใช้กล้า 1 ชุดต่อแปลง)';
+  if (!D.stats.planted) return '👉 ไถแล้ว! เลือกคนดำนา (ใช้กล้า 1 ชุดต่อแปลง)';
   if (!D.stats.harvests) return '⏳ รอข้าวโต · ไขน้ำ ถอนหญ้า ใส่ปุ๋ย ให้ได้ผลผลิตเยอะ';
   if (!D.stats.sold && D.barn.kg > 0) return '🏭 ข้าวชื้นโดนหักราคา — ตากที่ลานก่อน หรือขายโรงสีเลยก็ได้';
   if (D.barn.kg > 0 && D.barn.moist > 16 && D.yard.kg === 0) return '☀️ ข้าวในยุ้งชื้น ' + Math.round(D.barn.moist) + '% — ย้ายไปลานตากจะขายได้ราคาดีขึ้น';
@@ -132,9 +132,16 @@ var VIEWS = {
       if (k === 'harvest') return p.st === 'ripe';
       return p.st === 'grow';
     });
+    if (acts[0] !== 'plow') {
+      body += '<h4>เลือกผู้ช่วยลงแปลง</h4><div class="row">' +
+        ['farmer', 'robot'].map(function (who) {
+          var chosen = D.fieldHand === who;
+          return btn('fieldHand', who, (chosen ? '✓ ' : '') + WORKER_NAME[who], chosen ? 'green' : '');
+        }).join('') + '</div>';
+    }
     body += '<div class="row">' + acts.map(function (k) {
       var why = canDo(k, p), j = JOB[k], extra = k === 'plant' ? ' <small>กล้า ' + D.inv.seed + '</small>' : k === 'fert' ? ' <small>' + (D.inv.fert ? '🧪' + D.inv.fert : '🟤' + D.inv.dung) + '</small>' : '';
-      return btn('job', k + ':' + i, j.icon + ' ' + j.name + extra + '<small>' + (j.who === 'farmer' ? 'ลุงมี' : 'เจ้าทุย') + '</small>', why ? '' : 'green', !!why);
+      return btn('job', k + ':' + i, j.icon + ' ' + j.name + extra + '<small>' + WORKER_NAME[j.who === 'farmer' ? D.fieldHand : j.who] + '</small>', why ? '' : 'green', !!why);
     }).join('') + '</div>';
     var reasons = acts.map(function (k) { return canDo(k, p); }).filter(function (x) { return x && x !== 'สั่งงานนี้ไว้แล้ว' && x !== 'น้ำเต็มแล้ว' && x !== 'ใส่ปุ๋ยรอบนี้แล้ว'; });
     if (reasons.length) body += '<p class="note warn">' + reasons[0] + '</p>';
@@ -201,6 +208,10 @@ var VIEWS = {
     D.seen.news = D.news.length ? D.news[0].text : '';
     return { title: '📰 ข่าวหมู่บ้าน', body: D.news.length ? D.news.map(function (n) { return '<p class="news">' + n.icon + ' <small>วันที่ ' + (n.day + 1) + '</small> ' + n.text + '</p>'; }).join('') : '<p class="note">ยังไม่มีข่าว ข่าวใหม่มาทุกเช้า (ทุก 5 นาที)</p>' };
   },
+  robot: function () {
+    return { title: '🤖 เจ้าหัวมัน', body: '<div class="talk"><img class="face" src="assets/robot_front.webp" alt=""><p>ผมดำนา ให้น้ำ ใส่ปุ๋ย ถอนหญ้า และเกี่ยวข้าวได้ครับ</p></div>' +
+      btn('useRobot', '', 'เลือกเจ้าหัวมัน แล้วแตะแปลงนา', 'green big') + queueHtml(now(), 'robot') };
+  },
   tui: function () {
     return { title: '🐃 เจ้าทุย', body: '<p>อารมณ์ ' + (D.tui.happy > 80 ? '😊 มีความสุขมาก' : D.tui.happy > 50 ? '🙂 ปกติ' : '😐 เหงา') + '</p>' + bar(D.tui.happy, '#ff8aa0') +
       '<p class="note">ลูบหัวบ่อย ๆ เจ้าทุยไถนาเร็วขึ้นสูงสุด 20% · ทุก 15 นาทีทำปุ๋ยคอกให้ 1 กระสอบ (เก็บได้ 6)</p>' + queueHtml(now(), 'buffalo') };
@@ -208,10 +219,10 @@ var VIEWS = {
 };
 function queueHtml(t, only) {
   var out = '';
-  ['buffalo', 'farmer'].forEach(function (who) {
+  ['buffalo', 'farmer', 'robot'].forEach(function (who) {
     if (only && only !== who) return;
     var q = D.tasks[who]; if (!q.length) return;
-    out += '<p class="note"><b>' + (who === 'farmer' ? '👨‍🌾 ลุงมี' : '🐃 เจ้าทุย') + '</b>: ' + q.map(function (x, k) {
+    out += '<p class="note"><b>' + WORKER_NAME[who] + '</b>: ' + q.map(function (x, k) {
       var pct = Math.floor(x.done / jobTime(x.kind) * 100);
       return JOB[x.kind].name + ' แปลง ' + (x.plot + 1) + (k === 0 ? ' (' + pct + '%)' : '') + ' <a data-act="cancel" data-arg="' + who + ':' + k + '">✕</a>';
     }).join(' → ') + '</p>';
@@ -221,9 +232,11 @@ function queueHtml(t, only) {
 }
 
 var ACT = {
+  fieldHand: function (who) { if (who === 'farmer' || who === 'robot') D.fieldHand = who; },
+  useRobot: function () { D.fieldHand = 'robot'; closeSheet(); toast('แตะแปลงนาเพื่อสั่งงานเจ้าหัวมัน', 'green'); },
   close: function () { closeSheet(); if (pendingLevel) { var p = pendingLevel; pendingLevel = null; openSheet('level', p); } },
   start: function () { D.intro = true; save(); closeSheet(); },
-  job: function (a) { var s = a.split(':'), why = order(s[0], +s[1]); if (why) toast(why, 'red'); else { toast('สั่งงาน: ' + JOB[s[0]].name, 'green'); save(); } },
+  job: function (a) { var s = a.split(':'), why = order(s[0], +s[1], D.fieldHand); if (why) toast(why, 'red'); else { toast('สั่งงาน: ' + JOB[s[0]].name, 'green'); save(); } },
   cancel: function (a) { var s = a.split(':'); cancelTask(s[0], +s[1]); },
   buyPlot: function (i) { if (buyPlot(+i)) { toast('ได้ที่นาเพิ่ม 1 ไร่!', 'gold'); closeSheet(); } },
   buy: function (k) { if (buyItem(k, false)) toast('ซื้อ ' + ITEMS[k].name, 'green'); },

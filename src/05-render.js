@@ -236,6 +236,7 @@ function drawFX(dt) {
   }
 }
 
+var drawOrder = Object.keys(W);
 function render(t, dt, selected) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#9fd86f'; g.fillRect(0, 0, cv.width, cv.height);
@@ -245,8 +246,10 @@ function render(t, dt, selected) {
   for (var i = 0; i < D.plots.length; i++) drawPlot(D.plots[i], t, selected === i);
   drawMill(t); drawCoop();
   // draw characters back-to-front
-  var order2 = W.farmer.y < W.buffalo.y ? [drawFarmer, drawBuffalo] : [drawBuffalo, drawFarmer];
-  order2.forEach(function (f) { f(t); });
+  drawOrder.sort(function (a, b) { return W[a].y - W[b].y; });
+  drawOrder.forEach(function (who) {
+    if (who === 'buffalo') drawBuffalo(t); else drawFieldHand(t, who);
+  });
   drawFX(dt);
   drawRain(t);
 }

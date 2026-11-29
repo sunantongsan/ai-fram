@@ -57,7 +57,7 @@ function freshSave() {
     inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
-    tasks: { farmer: [], buffalo: [] },
+    tasks: { farmer: [], buffalo: [], robot: [] }, fieldHand: 'farmer',
     tui: { happy: 60, dungT: 0 },               // เจ้าทุย the buffalo
     day: -1, market: null, events: [], news: [],
     rain: 0, rainWarn: 0, drought: false, fertCost: 1,
@@ -78,6 +78,8 @@ function loadSave() {
       if (s && s.v === 1) {
         var f = freshSave();
         for (var k in f) if (s[k] === undefined) s[k] = f[k];
+        if (!Array.isArray(s.tasks.robot)) s.tasks.robot = [];
+        if (s.fieldHand !== 'robot') s.fieldHand = 'farmer';
         return s;
       }
     }
