@@ -1,0 +1,91 @@
+// ทุยฟาร์ม — core: constants, save data, helpers.
+// Time is real time (ms). One in-game day = DAY_MS, one farming year = YEAR_DAYS days.
+var TEST = /[?&]test\b/.test((window.location && window.location.search) || '');
+var SAVE_KEY = 'aifram-save-v1';
+var DAY_MS = 300000;              // 5 minutes = 1 day
+var YEAR_DAYS = 12;
+var OFFLINE_CAP = 8 * 3600000;    // at most 8 hours simulated while away
+
+// Work times (ms) before speed bonuses.
+var T = { plow: 30000, plant: 24000, water: 8000, fert: 8000, weed: 10000, harvest: 30000 };
+var GROW_MS = 360000;             // seedling to ripe with enough water
+var BASE_YIELD = 450;             // kg paddy per rai (ไร่), a typical Thai yield
+var YARD_CAP = 1500;              // drying yard (ลานตาก) capacity, kg
+var DRY_STEP_MS = 15000;          // drying yard: -1% moisture every 15 s
+var DRY_MIN = 14;
+var MILL_BASE = 10;               // ฿ per kg paddy at 15% moisture
+var COOP_PRICE = 9.6;             // co-op guaranteed price
+var SEASON = [1.05, 1.08, 1.1, 1.08, 1.04, 1.0, 0.98, 0.96, 0.92, 0.88, 0.9, 0.98];
+var SEASON_NAME = ['ต้นฝน', 'ต้นฝน', 'ข้าวขาดตลาด', 'ข้าวขาดตลาด', 'กลางฤดู', 'กลางฤดู', 'ข้าวตั้งท้อง', 'ข้าวตั้งท้อง', 'หน้าเกี่ยว', 'หน้าเกี่ยว', 'หน้าเกี่ยว', 'ปลายปี'];
+
+// Field plots: 2 columns x 3 rows. The first 3 rai are owned at the start.
+var PLOT_BUY = [0, 0, 0, { cost: 4000, lvl: 2 }, { cost: 7000, lvl: 3 }, { cost: 12000, lvl: 4 }];
+
+// Items. price = normal shop price; coop members pay 20% less at the co-op.
+var ITEMS = {
+  seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 แปลง' },
+  fert:  { name: 'ปุ๋ยเคมี', icon: '🧪', price: 250, desc: 'ผลผลิต +25% ต่อรอบ' },
+};
+var UPGRADES = {
+  plow:   { name: 'คันไถเหล็กใหม่', icon: '⚙️', price: 1500, lvl: 2, desc: 'ควายไถเร็วขึ้น 50%' },
+  sickle: { name: 'เคียวคม', icon: '🔪', price: 1200, lvl: 2, desc: 'เกี่ยวข้าวเร็วขึ้น 50%' },
+  scare:  { name: 'หุ่นไล่กา', icon: '🎎', price: 800, lvl: 2, desc: 'กันนกกินข้าวสุก' },
+  cat:    { name: 'แมวเฝ้ายุ้ง', icon: '🐈', price: 1500, lvl: 3, desc: 'ลดหนูและมอดในยุ้งฉาง' },
+  pump:   { name: 'เครื่องสูบน้ำ', icon: '🚿', price: 3500, lvl: 4, desc: 'ไขน้ำเร็ว + หน้าแล้งน้ำลดช้าลง' },
+};
+// Next era, shown locked so players see where the farm is heading.
+var NEXT_ERA = [
+  { icon: '🚜', name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6 },
+  { icon: '🌀', name: 'เครื่องนวดข้าว', lvl: 7 },
+  { icon: '🤖', name: 'หุ่นดำนา', lvl: 10 },
+  { icon: '🛸', name: 'โดรนพ่นยา', lvl: 12 },
+];
+
+function xpNeed(lvl) { return Math.round(120 * Math.pow(lvl, 1.5)); }
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function rnd(a, b) { return a + Math.random() * (b - a); }
+function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+function baht(n) { return '฿' + fmt(n); }
+function now() { return Date.now(); }
+
+function newPlot(i) { return { id: i, owned: i < 3, st: 'dry', p: 0, water: 0, weeds: 0, fert: 0, stress: 0, ripeAt: 0, birds: 0 }; }
+
+function freshSave() {
+  var t = now();
+  return {
+    v: 1, start: t, last: t, money: 1500, xp: 0, lvl: 1,
+    inv: { seed: 3, fert: 0, dung: 1 }, up: {},
+    plots: [0, 1, 2, 3, 4, 5].map(newPlot),
+    barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
+    tasks: { farmer: [], buffalo: [] },
+    tui: { happy: 60, dungT: 0 },               // เจ้าทุย the buffalo
+    day: -1, market: null, events: [], news: [],
+    rain: 0, rainWarn: 0, drought: false, fertCost: 1,
+    mill: { rel: 0, queue: null, promo: 0 },
+    coop: { pending: [], loan: null, sales: 0, yearSales: 0, everLoan: false },
+    help: { until: 0, ready: 0, owe: false, awayUntil: 0 },   // ลงแขก
+    stats: { harvests: 0, plowed: 0, planted: 0, sold: 0, earned: 0 },
+    seen: {}, intro: false,
+  };
+}
+
+var D = null;
+function loadSave() {
+  try {
+    var raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      var s = JSON.parse(raw);
+      if (s && s.v === 1) {
+        var f = freshSave();
+        for (var k in f) if (s[k] === undefined) s[k] = f[k];
+        return s;
+      }
+    }
+  } catch (e) {}
+  return freshSave();
+}
+function save() { try { D.last = now(); localStorage.setItem(SAVE_KEY, JSON.stringify(D)); } catch (e) {} }
+
+// The in-game day number since the save started.
+function dayIndex(t) { return Math.floor((t - D.start) / DAY_MS); }
+function seasonOf(day) { return ((day % YEAR_DAYS) + YEAR_DAYS) % YEAR_DAYS; }

@@ -1,0 +1,75 @@
+// Boot, game loop and taps on the farm.
+var lastFrame = 0, lastSave = 0, paused = false;
+
+function hitTest(x, y) {
+  var t = now();
+  var b = W.buffalo; if (Math.abs(x - b.x) < 34 && y < b.y + 8 && y > b.y - 60) return { k: 'tui' };
+  var f = W.farmer; if (t >= D.help.awayUntil && Math.abs(x - f.x) < 16 && y < f.y + 6 && y > f.y - 58) return { k: 'farmer' };
+  for (var i = 0; i < D.plots.length; i++) { var r = L.plot(i); if (x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) return { k: 'plot', i: i }; }
+  if (Math.abs(x - L.house.x) < 62 && y > L.house.y - 80 && y < L.house.y + 46) return { k: 'shop' };
+  if (Math.abs(x - L.barn.x) < 50 && y > L.barn.y - 70 && y < L.barn.y + 50) return { k: 'barn' };
+  var yd = L.yard; if (Math.abs(x - yd.x) < yd.w / 2 + 6 && Math.abs(y - yd.y) < yd.h / 2 + 14) return { k: 'barn' };
+  if (Math.abs(x - L.mill.x) < 70 && y > L.mill.y - 80 && y < L.mill.y + 50) return { k: 'mill' };
+  if (Math.abs(x - L.coop.x) < 66 && y > L.coop.y - 80 && y < L.coop.y + 50) return { k: 'coop' };
+  return null;
+}
+function onTap(px, py) {
+  var p = toWorld(px, py), h = hitTest(p.x, p.y);
+  if (!h) { closeSheet(); return; }
+  if (h.k === 'tui') {
+    petBuffalo(); W.buffalo.heartUntil = now() + 1500;
+    floatText(W.buffalo.x, W.buffalo.y - 60, '❤️ มอออ~', '#ff7a9a');
+    try { if (window.FarmHaptics) window.FarmHaptics.tap('light'); } catch (e) {}
+    if (sheetView !== 'tui') openSheet('tui');
+    return;
+  }
+  if (h.k === 'farmer') { floatText(W.farmer.x, W.farmer.y - 62, 'ว่าไงหลาน!', '#fff'); return; }
+  if (h.k === 'plot') openSheet('plot', h.i);
+  else openSheet(h.k);
+}
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (paused) return;
+  var dt = lastFrame ? Math.min(250, ts - lastFrame) : 16; lastFrame = ts;
+  var t = now();
+  try {
+    tick(t, dt);
+    render(t, dt, selectedPlot);
+    hud(t);
+    if (sheetView) refreshSheet(false);
+    if (pendingLevel && !sheetView) { var lv = pendingLevel; pendingLevel = null; openSheet('level', lv); }
+    if (t - lastSave > 5000) { lastSave = t; save(); }
+  } catch (e) { window.farmError = String(e && e.stack || e); console.error(e); }
+}
+
+function boot() {
+  D = loadSave();
+  var t = now();
+  if (!D.market) { D.day = dayIndex(t) - 1; ensureMarket(t); addNews('ยินดีต้อนรับสู่หมู่บ้าน! ราคาข้าวที่โรงสีเปลี่ยนทุกวัน ดูข่าวก่อนขายนะ', '🌾'); }
+  ['farmer', 'buffalo'].forEach(function (k) { W[k].x = L.home[k].x; W[k].y = L.home[k].y; });
+  var away = t - (D.last || t), report = null;
+  if (away > 60000) report = catchUp(D.last, t);
+  else ensureMarket(t);
+  save();
+  cv = $('world'); g = cv.getContext('2d');
+  resize(); window.addEventListener('resize', resize);
+  loadArt();
+  var down = null;
+  cv.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY }; });
+  cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
+  $('sheet').addEventListener('click', onSheetClick);
+  document.querySelectorAll('#dock [data-open]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-open'); if (sheetView === v) closeSheet(); else openSheet(v); }); });
+  if (!D.intro) openSheet('intro');
+  else if (report && report.ms > 300000) openSheet('welcome', report);
+  window.farmPause = function () { paused = true; save(); };
+  window.farmBack = function () { if (sheetView) closeSheet(); };
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { paused = true; save(); }
+    else { var t2 = now(); if (t2 - D.last > 60000) catchUp(D.last, t2); paused = false; lastFrame = 0; }
+  });
+  window.addEventListener('focus', function () { paused = false; });
+  window.farmReady = true;
+  requestAnimationFrame(frame);
+}
+boot();

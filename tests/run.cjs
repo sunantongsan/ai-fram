@@ -1,0 +1,81 @@
+// Headless tests: runs the bundled game in a fake DOM and plays a full rice cycle.
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const root = path.resolve(__dirname, '..');
+require('../scripts/bundle.cjs').bundle();
+function fake() { const f = function () { return fake(); }; return new Proxy(f, { get(t, k) { if (k === Symbol.toPrimitive) return () => 0; if (k === 'classList') return { add() {}, remove() {}, toggle() {}, contains() { return false; } }; if (k in t) return t[k]; return t[k] = fake(); }, set(t, k, v) { t[k] = v; return true; }, apply() { return fake(); } }); }
+const els = {}, store = {};
+let clock = 1_800_000_000_000;
+const FakeDate = class extends Date { constructor(...a) { a.length ? super(...a) : super(clock); } static now() { return clock; } };
+const ctx = { console, Math, Date: FakeDate, JSON, Map, Set, Object, Array, Number, String, Boolean, Promise, setTimeout: (f) => f(), clearTimeout() {}, isNaN, parseInt, parseFloat, Infinity,
+  location: { search: '?test' }, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
+  requestAnimationFrame: () => 0, Image: undefined, devicePixelRatio: 1, innerWidth: 390, innerHeight: 800,
+  document: { getElementById: id => els[id] || (els[id] = fake()), createElement: () => fake(), addEventListener() {}, querySelectorAll: () => [], hidden: false } };
+ctx.window = ctx; ctx.addEventListener = () => {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(root, 'web/game.js'), 'utf8'), ctx, { filename: 'game.js' });
+let fail = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fail++; };
+const g = s => vm.runInContext(s, ctx);
+const run = ms => { const end = clock + ms; while (clock < end) { const dt = Math.min(250, end - clock); clock += dt; g(`tick(${clock},${dt})`); } };
+g('Math.random=(function(){var s=7;return function(){s=(s*16807)%2147483647;return s/2147483647;};})()');
+
+ok(g('window.farmReady===true'), 'boot finished');
+ok(g('D.plots.filter(p=>p.owned).length===3 && D.inv.seed===3'), 'starts with 3 rai and 3 seedling sets');
+ok(g('order("plant",0)') !== '', 'cannot plant before ploughing');
+ok(g('order("plow",0)') === '' && g('order("plow",1)') === '', 'buffalo takes two ploughing orders');
+run(120000);
+ok(g('D.plots[0].st==="plowed" && D.plots[1].st==="plowed"'), 'buffalo walks over and ploughs both plots');
+ok(g('order("plant",0)') === '' && g('D.inv.seed===2'), 'planting reserves a seedling set');
+run(60000);
+ok(g('D.plots[0].st==="grow"'), 'farmer plants the plot');
+// keep the paddy watered while it grows
+for (let i = 0; i < 20 && g('D.plots[0].st') === 'grow'; i++) { g('if(D.plots[0].water<60)order("water",0)'); g('if(D.plots[0].weeds)order("weed",0)'); run(30000); }
+ok(g('D.plots[0].st==="ripe"'), 'rice ripens');
+const est = g('plotYield(D.plots[0],Date.now())');
+ok(est > 350 && est <= 450, 'expected yield is near 450 kg/rai (' + Math.round(est) + ')');
+ok(g('order("harvest",0)') === '', 'harvest ordered');
+run(60000);
+ok(g('D.barn.kg>300 && D.barn.moist>=24 && D.plots[0].st==="stubble"'), 'harvest lands in the barn, wet (' + g('Math.round(D.barn.kg)') + ' kg @ ' + g('Math.round(D.barn.moist)') + '%)');
+// moisture deduction and drying
+const wetQuote = g('millQuote(100)/100'), price = g('millPrice()');
+ok(wetQuote < price * 0.85, 'wet paddy is docked at the mill');
+g('toYard()'); run(200000);
+ok(g('D.yard.moist<=16 || D.rain>Date.now()'), 'drying yard lowers moisture');
+g('D.rain=0;D.yard.moist=14;toBarn()');
+ok(Math.abs(g('millQuote(100)/100-millPrice()')) < 0.01, 'dry paddy gets the full price');
+// mill sale goes through the queue
+const money0 = g('D.money'), kg = g('Math.floor(D.barn.kg/2)');
+ok(g(`sellMill(${kg},Date.now())`) === true && g('!!D.mill.queue'), 'cart joins the mill queue');
+ok(g(`sellMill(10,Date.now())`) === false, 'only one cart at a time');
+run(130000);
+ok(g('D.mill.queue===null') && g('D.money') > money0 + kg * 7, 'mill pays after the queue');
+// co-op: locked at level 1, loan needs the ad flow
+g('D.lvl=2');
+ok(g('takeLoan(99999)') === true && g('D.coop.loan.amt===loanLimit() && D.coop.loan.owed===Math.round(loanLimit()*1.1)'), 'loan capped at the limit with 10% interest');
+ok(g('takeLoan(1)') === false, 'only one loan at a time');
+g('D.coop.loan.dueDay=D.day-1;var before=D.money;var got=pay(1000);');
+ok(g('got===500 && D.money===before+500'), 'overdue loan withholds half of sales');
+g('D.money+=100000;repayLoan(D.money)');
+ok(g('D.coop.loan===null'), 'loan repaid');
+const coopKg = g('Math.floor(D.barn.kg)');
+ok(g(`sellCoop(${coopKg},Date.now())`) && g('D.coop.pending.length===1'), 'co-op pays tomorrow');
+run(310000);
+ok(g('D.coop.pending.length===0'), 'co-op payment arrives the next day');
+// offline catch-up
+g('order("plow",2)'); const t0 = clock; clock += 3600000;
+const rep = g(`catchUp(${t0},${clock})`);
+ok(g('D.plots[2].st==="plowed"') && rep.ms === 3600000, 'offline hour is simulated');
+ok(g('D.market.day===dayIndex(Date.now())'), 'market day follows the clock after offline time');
+// rewarded ads in the browser build are simulated and grant the reward
+g('D.market.peek=false;ACT.adPeek()');
+ok(g('D.market.peek===true'), 'peek-tomorrow ad reveals the price');
+// rendering code runs without a canvas error
+g('cv={width:390,height:800};g=new Proxy({}, {get:(t,k)=>k==="measureText"?()=>({width:10}):k==="createLinearGradient"?()=>({addColorStop(){}}):()=>{} , set:()=>true});VIEW={s:1,ox:0,oy:0,dpr:1}');
+let rendered = true; try { g('render(Date.now(),16,0)'); } catch (e) { rendered = false; console.log(e); }
+ok(rendered, 'renderer runs');
+for (const v of ['intro', 'plot', 'barn', 'mill', 'coop', 'shop', 'news', 'tui']) {
+  let fine = true; try { g(`VIEWS.${v}(0,Date.now())`); } catch (e) { fine = false; console.log(e); }
+  ok(fine, 'sheet ' + v + ' builds');
+}
+ok(!g('window.farmError'), 'no runtime error');
+if (fail) { console.log(fail + ' failed'); process.exit(1); }
+console.log('all passed');

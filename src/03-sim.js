@@ -1,0 +1,241 @@
+// Simulation: field plots, the two workers (ลุงมี the farmer, เจ้าทุย the buffalo), the drying yard and barn.
+// Everything runs from tick(t, dt) so offline time is simulated with the same rules.
+
+// World layout (logical units, 400 x 760). Shared with the renderer.
+var L = {
+  house: { x: 72, y: 150 }, yard: { x: 200, y: 162, w: 112, h: 58 }, barn: { x: 336, y: 148 },
+  home: { farmer: { x: 92, y: 200 }, buffalo: { x: 138, y: 204 } },
+  plot: function (i) { var c = i % 2, r = (i / 2) | 0; return { x: 22 + c * 182, y: 250 + r * 122, w: 174, h: 110 }; },
+  mill: { x: 92, y: 668 }, coop: { x: 310, y: 668 }, road: 612,
+};
+function plotCenter(i) { var r = L.plot(i); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; }
+
+// Which worker does which job.
+var JOB = {
+  plow: { who: 'buffalo', name: 'ไถนา', icon: '🐃', xp: 6 },
+  plant: { who: 'farmer', name: 'ดำนา', icon: '🌱', xp: 6 },
+  water: { who: 'farmer', name: 'ไขน้ำเข้านา', icon: '💧', xp: 2 },
+  fert: { who: 'farmer', name: 'ใส่ปุ๋ย', icon: '🧪', xp: 3 },
+  weed: { who: 'farmer', name: 'ถอนหญ้า', icon: '🌿', xp: 3 },
+  harvest: { who: 'farmer', name: 'เกี่ยวข้าว', icon: '🌾', xp: 16 },
+};
+
+// Live (non-saved) worker positions for walking.
+var W = { farmer: { x: 92, y: 200, face: 1, moving: false, working: false }, buffalo: { x: 138, y: 204, face: 1, moving: false, working: false } };
+var WALK = 70; // units per second
+
+function workerSpeed(who, t) {
+  var s = 1;
+  if (t < D.help.until) s *= 3;                                     // ลงแขก: neighbours help
+  if (who === 'buffalo') s *= 0.8 + D.tui.happy / 250;              // a happy buffalo works faster
+  return s;
+}
+function jobTime(kind) {
+  var ms = T[kind];
+  if (kind === 'plow' && D.up.plow) ms /= 1.5;
+  if (kind === 'harvest' && D.up.sickle) ms /= 1.5;
+  if (kind === 'water' && D.up.pump) ms /= 2;
+  return ms;
+}
+
+// Can this job be done on the plot right now (ignoring queues)? Returns '' or a reason.
+function canDo(kind, p) {
+  if (!p.owned) return 'ยังไม่ได้ซื้อที่ดินแปลงนี้';
+  if (queuedOn(p.id, kind)) return 'สั่งงานนี้ไว้แล้ว';
+  switch (kind) {
+    case 'plow': return p.st === 'dry' || p.st === 'stubble' ? '' : 'แปลงนี้ไถแล้ว';
+    case 'plant': if (p.st !== 'plowed') return 'ต้องไถก่อน'; return D.inv.seed > 0 ? '' : 'กล้าหมด ซื้อที่ร้านค้า';
+    case 'water': return p.st === 'grow' ? (p.water > 85 ? 'น้ำเต็มแล้ว' : '') : 'ยังไม่มีข้าวในแปลง';
+    case 'fert': if (p.st !== 'grow') return 'ยังไม่มีข้าวในแปลง'; if (p.fert) return 'ใส่ปุ๋ยรอบนี้แล้ว'; return D.inv.fert > 0 || D.inv.dung > 0 ? '' : 'ไม่มีปุ๋ย';
+    case 'weed': return p.st === 'grow' && p.weeds > 0 ? '' : 'ไม่มีวัชพืช';
+    case 'harvest': return p.st === 'ripe' ? '' : 'ข้าวยังไม่สุก';
+  }
+  return 'ทำไม่ได้';
+}
+function queuedOn(plotId, kind) {
+  for (var w in D.tasks) for (var i = 0; i < D.tasks[w].length; i++) { var q = D.tasks[w][i]; if (q.plot === plotId && q.kind === kind) return true; }
+  return false;
+}
+function order(kind, plotId) {
+  var p = D.plots[plotId], why = canDo(kind, p);
+  if (why) return why;
+  var who = JOB[kind].who, q = D.tasks[who];
+  if (q.length >= 4) return (who === 'farmer' ? 'ลุงมี' : 'เจ้าทุย') + 'มีงานเต็มคิวแล้ว (4 งาน)';
+  if (kind === 'plant') D.inv.seed--;                     // reserve materials when ordering
+  var useDung = false;
+  if (kind === 'fert') { if (D.inv.fert > 0) D.inv.fert--; else { D.inv.dung--; useDung = true; } }
+  q.push({ kind: kind, plot: plotId, done: 0, dung: useDung });
+  return '';
+}
+function cancelTask(who, idx) {
+  var q = D.tasks[who][idx]; if (!q) return;
+  if (q.kind === 'plant') D.inv.seed++;
+  if (q.kind === 'fert') { if (q.dung) D.inv.dung++; else D.inv.fert++; }
+  D.tasks[who].splice(idx, 1);
+}
+
+function finishJob(q, t) {
+  var p = D.plots[q.plot];
+  gainXp(JOB[q.kind].xp);
+  switch (q.kind) {
+    case 'plow': p.st = 'plowed'; p.water = 80; D.stats.plowed++; break;
+    case 'plant': p.st = 'grow'; p.p = 0; p.water = Math.max(p.water, 70); p.weeds = 0; p.fert = 0; p.stress = 0; p.birds = 0; D.stats.planted++; break;
+    case 'water': p.water = 100; break;
+    case 'fert': p.fert = q.dung ? 0.15 : 0.25; break;
+    case 'weed': p.weeds = 0; break;
+    case 'harvest': harvestPlot(p, t); break;
+  }
+}
+function plotYield(p, t) {
+  var y = BASE_YIELD * (1 + p.fert) * (1 - 0.08 * p.weeds);
+  y *= Math.max(0.6, 1 - (p.stress / GROW_MS) * 0.6);
+  var late = Math.max(0, t - p.ripeAt - DAY_MS);              // grains shatter if left too long
+  y *= Math.max(0.6, 1 - late / 60000 * 0.02);
+  y *= 1 - p.birds;
+  return Math.max(0, y);
+}
+function harvestPlot(p, t) {
+  var kg = Math.round(plotYield(p, t)), moist = Math.round(rnd(24, 27));
+  var b = D.barn, tot = b.kg + kg;
+  b.moist = tot > 0 ? (b.moist * b.kg + moist * kg) / tot : 0; b.kg = tot;
+  p.st = 'stubble'; p.p = 0; p.water = 0; p.weeds = 0; p.fert = 0; p.birds = 0;
+  D.stats.harvests++;
+  onToast('เกี่ยวได้ข้าวเปลือก ' + fmt(kg) + ' กก. เข้ายุ้งฉาง (ความชื้น ' + moist + '%)', 'green');
+}
+
+function workerTick(who, t, dt) {
+  var w = W[who], q = D.tasks[who][0];
+  w.moving = false; w.working = false;
+  if (who === 'farmer' && t < D.help.awayUntil) { q = null; }   // gone to help the neighbours
+  var target = q ? plotCenter(q.plot) : L.home[who];
+  if (q && who === 'buffalo') target = { x: target.x - 30, y: target.y + 10 };
+  if (q && who === 'farmer') target = { x: target.x + 22, y: target.y + 6 };
+  var dx = target.x - w.x, dy = target.y - w.y, dist = Math.sqrt(dx * dx + dy * dy);
+  var step = WALK * dt / 1000 * (t < D.help.until ? 1.5 : 1);
+  if (dist > 2) {
+    var m = Math.min(dist, step); w.x += dx / dist * m; w.y += dy / dist * m; w.moving = true;
+    if (Math.abs(dx) > 1) w.face = dx > 0 ? 1 : -1;
+    return;
+  }
+  if (!q) return;
+  // still valid? (the plot may have changed, e.g. a duplicate order)
+  if (canDoAtWork(q)) { D.tasks[who].shift(); refund(q); return; }
+  w.working = true;
+  q.done += dt * workerSpeed(who, t);
+  if (q.done >= jobTime(q.kind)) { D.tasks[who].shift(); finishJob(q, t); }
+}
+function canDoAtWork(q) {          // returns true when the job no longer makes sense
+  var p = D.plots[q.plot];
+  switch (q.kind) {
+    case 'plow': return !(p.st === 'dry' || p.st === 'stubble');
+    case 'plant': return p.st !== 'plowed';
+    case 'water': case 'weed': return p.st !== 'grow';
+    case 'fert': return p.st !== 'grow' || p.fert > 0;
+    case 'harvest': return p.st !== 'ripe';
+  }
+  return true;
+}
+function refund(q) { if (q.kind === 'plant') D.inv.seed++; if (q.kind === 'fert') { if (q.dung) D.inv.dung++; else D.inv.fert++; } }
+
+var weedClock = 0, birdClock = 0;
+function plotTick(p, t, dt) {
+  if (!p.owned) return;
+  if (p.st === 'grow') {
+    var decay = 100 / 240000 * (D.drought ? (D.up.pump ? 1.4 : 2) : 1);
+    if (t < D.rain) decay = -0.002;                          // rain fills the paddy
+    p.water = clamp(p.water - decay * dt, 0, 100);
+    var ok = p.water > 25;
+    if (!ok) p.stress += dt;
+    p.p += dt / GROW_MS * (ok ? 1 : 0.4);
+    if (p.p >= 1) { p.p = 1; p.st = 'ripe'; p.ripeAt = t; }
+  } else if (p.st === 'plowed') {
+    p.water = clamp(p.water - 100 / 600000 * dt, 0, 100);
+  }
+}
+function fieldEvents(t, dt) {
+  weedClock += dt; birdClock += dt;
+  if (weedClock >= 30000) {
+    weedClock -= 30000;
+    D.plots.forEach(function (p) { if (p.owned && p.st === 'grow' && p.p > 0.1 && p.p < 0.85 && p.weeds < 3 && Math.random() < 0.15) p.weeds++; });
+  }
+  if (birdClock >= 20000) {
+    birdClock -= 20000;
+    D.plots.forEach(function (p) { if (p.st === 'ripe' && !D.up.scare && p.birds < 0.2) p.birds = Math.min(0.2, p.birds + 0.005); });
+  }
+}
+
+function yardTick(t, dt) {
+  var y = D.yard;
+  if (y.kg <= 0) { y.dryT = 0; return; }
+  if (t < D.rain) { if (!y.wet) { y.wet = true; y.moist = Math.min(28, y.moist + 4); onToast('ฝนตกใส่ข้าวที่ลานตาก! ความชื้นเพิ่มขึ้น', 'red'); } return; }
+  y.wet = false;
+  if (y.moist <= DRY_MIN) return;
+  y.dryT += dt * (D.drought ? 1.5 : 1);
+  while (y.dryT >= DRY_STEP_MS && y.moist > DRY_MIN) { y.dryT -= DRY_STEP_MS; y.moist = Math.max(DRY_MIN, y.moist - 1); }
+}
+function toYard() {
+  var room = YARD_CAP - D.yard.kg, kg = Math.min(room, D.barn.kg);
+  if (kg < 1) return 0;
+  var y = D.yard, tot = y.kg + kg;
+  y.moist = (y.moist * y.kg + D.barn.moist * kg) / tot; y.kg = tot;
+  D.barn.kg -= kg; if (D.barn.kg < 0.5) { D.barn.kg = 0; D.barn.moist = 0; }
+  return kg;
+}
+function toBarn() {
+  var y = D.yard, kg = y.kg; if (kg < 1) return 0;
+  var b = D.barn, tot = b.kg + kg;
+  b.moist = (b.moist * b.kg + y.moist * kg) / tot; b.kg = tot;
+  y.kg = 0; y.moist = 0; y.dryT = 0;
+  return kg;
+}
+
+function buffaloTick(t, dt) {
+  var b = D.tui;
+  b.happy += (55 - b.happy) * dt / 600000;                 // drifts back toward normal
+  b.dungT += dt;
+  if (b.dungT >= 900000) { b.dungT -= 900000; if (D.inv.dung < 6) D.inv.dung++; }   // ปุ๋ยคอก every 15 min
+}
+function petBuffalo() { D.tui.happy = Math.min(100, D.tui.happy + 12); }
+
+function weatherTick(t) {
+  if (D.rainWarn && t >= D.rainWarn) { D.rainWarn = 0; D.rain = t + 60000; }
+}
+
+function tick(t, dt) {
+  economyTick(t);
+  weatherTick(t);
+  for (var i = 0; i < D.plots.length; i++) plotTick(D.plots[i], t, dt);
+  fieldEvents(t, dt);
+  workerTick('farmer', t, dt);
+  workerTick('buffalo', t, dt);
+  yardTick(t, dt);
+  buffaloTick(t, dt);
+}
+
+// Simulate time spent away in 1-second steps (same rules as live play).
+function catchUp(from, to) {
+  var span = Math.min(to - from, OFFLINE_CAP), t = to - span;
+  var before = { barn: D.barn.kg, xp: D.xp, lvl: D.lvl, dung: D.inv.dung, money: D.money };
+  var quiet = onToast; onToast = function () {};
+  while (t < to) { var dt = Math.min(1000, to - t); t += dt; tick(t, dt); }
+  onToast = quiet;
+  return { ms: span, barn: D.barn.kg - before.barn, dung: D.inv.dung - before.dung, money: D.money - before.money };
+}
+
+// ลงแขก: neighbours make work 3x faster for 90 s; once a day; they'll ask for help back later.
+function callNeighbours(t) {
+  if (t < D.help.ready) return false;
+  D.help.until = t + 90000; D.help.ready = t + DAY_MS; D.help.owe = true;
+  return true;
+}
+function buyPlot(i) {
+  var b = PLOT_BUY[i], p = D.plots[i];
+  if (!b || p.owned || D.lvl < b.lvl || !spend(b.cost)) return false;
+  p.owned = true; p.st = 'dry'; gainXp(25); return true;
+}
+// Rewarded-ad speed-up: one third of the growing time.
+function boostGrowth(i, t) {
+  var p = D.plots[i]; if (p.st !== 'grow') return false;
+  p.p = Math.min(1, p.p + 1 / 3); if (p.p >= 1) { p.st = 'ripe'; p.ripeAt = t; }
+  return true;
+}
