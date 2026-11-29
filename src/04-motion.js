@@ -11,7 +11,7 @@ function actorPose(name, row, phase, w, size, fallback) {
 }
 function drawFieldHand(t, who) {
   var w = W[who], robot = who === 'robot';
-  if (!robot && t < D.help.awayUntil) return;
+  if (robot ? !robotReady() : t < D.help.awayUntil) return;
   var clip = w.moving ? (w.back ? 'back' : 'walk') : 'idle';
   var phase = w.moving ? w.distance / 31 : t / 2500;
   if (w.working && w.job) {

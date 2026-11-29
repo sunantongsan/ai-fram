@@ -2,9 +2,16 @@
 var onToast = function () {};      // set by the UI
 var onLevelUp = function () {};
 
+function robotReady() { return D.lvl >= UPGRADES.robot.lvl && !!D.up.robot; }
+function grantRobotReward() {
+  if (!ROBOT_LAUNCH_PROMO || D.lvl < UPGRADES.robot.lvl || D.up.robot) return false;
+  D.up.robot = 1;
+  return true;
+}
+
 function gainXp(n) {
   D.xp += n;
-  while (D.xp >= xpNeed(D.lvl)) { D.xp -= xpNeed(D.lvl); D.lvl++; onLevelUp(D.lvl); }
+  while (D.xp >= xpNeed(D.lvl)) { D.xp -= xpNeed(D.lvl); D.lvl++; var robotGift = grantRobotReward(); onLevelUp(D.lvl, robotGift); }
 }
 
 // A day's base mill price: season x news x noise. Rolled one day ahead so "peek tomorrow" is honest.
@@ -98,6 +105,7 @@ function buyItem(key, atCoop) {
 }
 function buyUpgrade(key) {
   var u = UPGRADES[key];
+  if (key === 'robot' && ROBOT_LAUNCH_PROMO) return false;
   if (D.up[key] || D.lvl < u.lvl || !spend(u.price)) return false;
   D.up[key] = 1; gainXp(20); return true;
 }

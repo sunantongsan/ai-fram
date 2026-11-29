@@ -26,7 +26,10 @@ var ITEMS = {
   seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 แปลง' },
   fert:  { name: 'ปุ๋ยเคมี', icon: '🧪', price: 250, desc: 'ผลผลิต +25% ต่อรอบ' },
 };
+// The launch promotion stays open until a content patch switches this flag off.
+var ROBOT_LAUNCH_PROMO = true;
 var UPGRADES = {
+  robot:  { name: 'เจ้าหัวมัน', icon: '🤖', price: 15000, lvl: 3, desc: 'ผู้ช่วยทำนาที่รับงานพร้อมลุงมีได้' },
   plow:   { name: 'คันไถเหล็กใหม่', icon: '⚙️', price: 1500, lvl: 2, desc: 'ควายไถเร็วขึ้น 50%' },
   sickle: { name: 'เคียวคม', icon: '🔪', price: 1200, lvl: 2, desc: 'เกี่ยวข้าวเร็วขึ้น 50%' },
   scare:  { name: 'หุ่นไล่กา', icon: '🎎', price: 800, lvl: 2, desc: 'กันนกกินข้าวสุก' },

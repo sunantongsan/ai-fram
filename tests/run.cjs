@@ -76,6 +76,24 @@ for (const v of ['intro', 'plot', 'barn', 'mill', 'coop', 'shop', 'news', 'tui']
   let fine = true; try { g(`VIEWS.${v}(0,Date.now())`); } catch (e) { fine = false; console.log(e); }
   ok(fine, 'sheet ' + v + ' builds');
 }
+// Upgrade from 0.1.3, which allowed robot orders at every level.
+g(`D=freshSave();D.fieldHand='robot';D.plots[0].st='plowed';D.inv.seed=1;
+   D.tasks.robot=[{kind:'plant',plot:0,done:400},{kind:'fert',plot:1,dung:true,done:0}];save();boot()`);
+ok(g("!robotReady() && D.fieldHand==='farmer' && !D.tasks.robot.length && D.inv.seed===2 && D.inv.dung===2"), 'locked robot releases legacy orders and refunds their supplies');
+g('boot();ACT.useRobot();ACT.fieldHand("robot")');
+ok(g("D.inv.seed===2 && D.inv.dung===2 && D.fieldHand==='farmer' && order('plant',0,'robot')!=='' && !VIEWS.robot()"), 'locked robot rejects direct selection and orders without another refund');
+g("D.lvl=2;var savedMoney=D.money;gainXp(xpNeed(2))");
+ok(g("robotReady() && D.money===savedMoney && pendingLevel.un.some(x=>x.includes('ได้รับเจ้าหัวมันฟรี')) && !grantRobotReward()"), 'level three grants one free robot and announces it');
+g("save();ROBOT_LAUNCH_PROMO=false;boot()");
+ok(g("robotReady() && !buyUpgrade('robot') && D.money===savedMoney"), 'earned robot survives end of offer and reload');
+g("D=freshSave();D.lvl=2;D.money=20000");
+ok(!g("buyUpgrade('robot')"), 'paid robot requires level three');
+g("gainXp(xpNeed(2));D.money=14999");
+ok(g("!robotReady() && !buyUpgrade('robot') && D.money===14999"), 'post-promotion level three requires full price');
+g("D.money=15000");
+ok(g("buyUpgrade('robot') && robotReady() && D.money===0 && !buyUpgrade('robot')"), 'paid robot costs exactly 15000 once');
+g("ROBOT_LAUNCH_PROMO=true;D=freshSave();D.lvl=4;save();boot()");
+ok(g("robotReady() && D.money===1500"), 'existing higher-level farm receives launch reward at boot');
 ok(!g('window.farmError'), 'no runtime error');
 if (fail) { console.log(fail + ' failed'); process.exit(1); }
 console.log('all passed');

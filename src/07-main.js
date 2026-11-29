@@ -6,7 +6,7 @@ function hitTest(x, y) {
   // When workers cross, hit-test the one drawn in front first.
   for (var k = drawOrder.length - 1; k >= 0; k--) {
     var who = drawOrder[k], w = W[who];
-    if (who === 'farmer' && t < D.help.awayUntil) continue;
+    if ((who === 'farmer' && t < D.help.awayUntil) || (who === 'robot' && !robotReady())) continue;
     var half = who === 'buffalo' ? 34 : who === 'robot' ? 21 : 16;
     if (Math.abs(x - w.x) < half && y > w.y - 58 && y < w.y + 6) {
       return { k: who === 'buffalo' ? 'tui' : who };
@@ -52,6 +52,12 @@ function frame(ts) {
 
 function boot() {
   D = loadSave();
+  if (grantRobotReward()) addNews('ของขวัญเลเวล 3! เจ้าหัวมันมาช่วยลงแปลงแล้ว', '🎁');
+  if (!robotReady()) {
+    D.fieldHand = 'farmer';
+    // Before 0.1.4 everyone could queue robot jobs. Release their reserved supplies once.
+    while (D.tasks.robot.length) cancelTask('robot', D.tasks.robot.length - 1);
+  }
   var t = now();
   if (!D.market) { D.day = dayIndex(t) - 1; ensureMarket(t); addNews('ยินดีต้อนรับสู่หมู่บ้าน! ราคาข้าวที่โรงสีเปลี่ยนทุกวัน ดูข่าวก่อนขายนะ', '🌾'); }
   Object.keys(W).forEach(function (k) { W[k].x = L.home[k].x; W[k].y = L.home[k].y; });

@@ -65,6 +65,7 @@ function order(kind, plotId, fieldHand) {
   if (why) return why;
   var who = JOB[kind].who;
   if (who === 'farmer' && fieldHand === 'robot') who = 'robot';
+  if (who === 'robot' && !robotReady()) return 'ยังไม่ได้ปลดล็อกเจ้าหัวมัน';
   var q = D.tasks[who];
   if (q.length >= 4) return WORKER_NAME[who] + 'มีงานเต็มคิวแล้ว (4 งาน)';
   if (kind === 'plant') D.inv.seed--;                     // reserve materials when ordering
@@ -242,7 +243,7 @@ function tick(t, dt) {
   fieldEvents(t, dt);
   workerTick('farmer', t, dt);
   workerTick('buffalo', t, dt);
-  workerTick('robot', t, dt);
+  if (robotReady()) workerTick('robot', t, dt);
   yardTick(t, dt);
   buffaloTick(t, dt);
 }
