@@ -63,6 +63,7 @@ function frame(ts) {
     hud(t);
     if (sheetView) refreshSheet(false);
     if (!sheetView) openLevelNotice();
+    coachTick(t);
     if (t - lastSave > 5000) { lastSave = t; save(); }
   } catch (e) { window.farmError = String(e && e.stack || e); console.error(e); }
 }

@@ -20,7 +20,13 @@ onLevelUp = function (lvl, robotGift) {
   }
 };
 function openLevelNotice() {
-  if (D.levelNotice) openSheet('level');
+  if (!D.levelNotice || stageOpen()) return;
+  if (!D.levelNotice.shown) {          // present each new tool on stage first, then the summary
+    D.levelNotice.shown = true; save();
+    startShowcase(D.levelNotice, function () { openSheet('level'); });
+    return;
+  }
+  openSheet('level');
 }
 function acknowledgeLevel() {
   if (sheetView === 'level') { D.levelNotice = null; save(); }
@@ -277,6 +283,7 @@ var VIEWS = {
       (ROBOT_LAUNCH_PROMO ? '<p class="note">🎁 ของขวัญผู้เล่นใหม่ ถึงเลเวล 3 รับเจ้าหัวมันช่วยทำนาฟรี</p>' : '') +
       '<p class="note">ไถ → ดำนา → ดูแลน้ำ → เกี่ยว → ตาก → ขายให้โรงสีหรือสหกรณ์ เก็บเงินขยายนา แล้วพาฟาร์มไปสู่ยุคไฮเทค!</p>' +
       '<p class="note">ทุนเริ่มฟาร์ม 1,500 เงินฟาร์ม และ 100 เพชร • แตะปุ่มเพชรข้างเงินเพื่อดูเวลางานและเลือกเร่งได้</p>' +
+      '<div class="row" style="justify-content:center">' + btn('introLessons', '', '📺 ดูวิดีโอสอนก่อน', 'gold') + '</div>' +
       btn('start', '', '🌱 เริ่มทำนา', 'green big') };
   },
   welcome: function (r) {
@@ -295,6 +302,7 @@ var VIEWS = {
       var status = !phase.live ? 'อยู่ในแผน' : phase === current ? 'กำลังเล่น' : D.lvl < phase.lvl ? 'ยังไม่ถึงเลเวล' : 'ผ่านแล้ว';
       body += '<div class="box"><b>เฟส ' + (i + 1) + ' · ' + phase.name + '</b> <span class="tag' + (phase === current ? ' green' : '') + '">' + status + '</span><p>Lv' + phase.lvl + ' · ' + phase.detail + '</p></div>';
     });
+    body += btn('lessons', '', '📺 วิดีโอสอน', 'gold');
     return { title: 'แผนพัฒนาฟาร์ม', body: body };
   },
   level: function () {
@@ -429,7 +437,7 @@ var VIEWS = {
       return '<div class="card' + (have ? ' have' : lock ? ' off' : '') + '"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>' + u.desc + offer + '</small>' +
         (have ? '<span class="tag green">มีแล้ว</span>' : lock ? '<span class="tag">🔒 Lv' + u.lvl + (k === 'robot' && ROBOT_LAUNCH_PROMO ? ' · ฟรี' : ' · ' + baht(u.price)) + '</span>' : btn('upg', k, baht(u.price), 'gold', D.money < u.price)) + '</div>';
     }).join('') + '</div>';
-    body += btn('phases', '', 'ดูแผนพัฒนาฟาร์ม');
+    body += '<div class="row">' + btn('phases', '', 'ดูแผนพัฒนาฟาร์ม') + btn('lessons', '', '📺 วิดีโอสอน', 'gold') + '</div>';
     var help = t < D.help.ready ? 'ลงแขกได้อีกใน ' + secs(D.help.ready - t) : '';
     body += '<div class="box"><b>🤝 ลงแขก</b><p class="note">ชวนเพื่อนบ้านมาช่วย งานเร็ว x3 นาน 90 วิ · ฟรีวันละครั้ง แต่ต้องไปช่วยเขาคืนทีหลัง</p>' + btn('help', '', help || 'ชวนเพื่อนบ้าน', 'green', !!help) + '</div>';
     return { title: '🏠 บ้านลุงมี · ร้านค้า', body: body };

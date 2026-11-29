@@ -9,7 +9,8 @@ const FakeDate = class extends Date { constructor(...a) { a.length ? super(...a)
 const ctx = { console, Math, Date: FakeDate, JSON, Map, Set, Object, Array, Number, String, Boolean, Promise, setTimeout: (f) => f(), clearTimeout() {}, isNaN, parseInt, parseFloat, Infinity,
   location: { search: '?test' }, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
   requestAnimationFrame: () => 0, Image: undefined, devicePixelRatio: 1, innerWidth: 390, innerHeight: 800,
-  document: { getElementById: id => els[id] || (els[id] = fake()), createElement: () => fake(), addEventListener() {}, querySelectorAll: () => [], hidden: false } };
+  document: { getElementById: id => els[id] || (els[id] = fake()), createElement: () => fake(), addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], body: fake(), hidden: false },
+  performance: { now: () => clock }, cancelAnimationFrame() {} };
 ctx.window = ctx; ctx.addEventListener = () => {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(root, 'web/game.js'), 'utf8'), ctx, { filename: 'game.js' });
@@ -126,6 +127,8 @@ ok(g("farmLesson().action==='sellMill' && farmLesson().number===6"), 'returned r
 g("ACT.sellMill('1');finishMill(false)");
 ok(g("!farmLesson()"), 'first completed sale ends the tutorial');
 g("ROBOT_LAUNCH_PROMO=true;D=freshSave();gainXp(xpNeed(1)+xpNeed(2));save();boot();openLevelNotice()");
+ok(g("stageOpen() && stageMode==='unlock' && stageQueue.some(i=>i.demo==='robot')"), 'level-up presents the new tools on stage first');
+g("hideStage()");
 ok(g("sheetView==='level' && D.levelNotice.from===2 && D.levelNotice.lvl===3 && sheetHtml.includes(baht(UPGRADES.plow.price)) && sheetHtml.includes(baht(PLOT_BUY[4].cost)) && sheetHtml.includes('ได้รับเจ้าหัวมันฟรี')"), 'multiple level unlocks retain accurate item prices and can be read after restart');
 g("ACT.visitUnlock(unlocksFor(2,3,true).links.findIndex(l=>l.view==='plot' && l.arg===4))");
 ok(g("sheetView==='plot' && sheetArg===4 && !D.levelNotice && !D.plots[4].owned"), 'unlock shortcut opens the correct purchase screen without spending');
@@ -262,6 +265,23 @@ g("$('exchange-amount').value='37';ACT.exchangeOffer();ACT.exchangeApply();ACT.e
 ok(g("D.gems===63 && D.money===cashBefore+222 && D.stats.earned===0"), 'custom exchange is charged exactly once and survives reload');
 g("D.gems=5000");
 ok(g("exchangeGems(5000) && D.gems===0 && D.money===cashBefore+222+30000"), 'full balance converts at the agreed rate');
+// teaching: demo clips, the unlock showcase list, lesson library and coach targets
+g('var fakeC=new Proxy({}, {get:(t,k)=>k==="measureText"?()=>({width:10}):k==="createLinearGradient"?()=>({addColorStop(){}}):()=>{} , set:()=>true})');
+let demosFine = true;
+for (const k of ['plow','tiller','tractor','plant','robot','planter','harvest','harvester','water','dry','sell','drone','thresher','dryer','scare','coop'])
+  for (const tt of [0, 1500, 4000]) { try { g(`drawDemo(fakeC,'${k}',${tt},300,150)`); } catch (e) { demosFine = false; console.log(k, e); } }
+ok(demosFine, 'every demo clip draws');
+ok(g('showcaseItems(2,12,true).length') >= 10 && g('showcaseItems(3,3,true).some(i=>i.demo==="robot")'), 'level-ups present their new tools');
+ok(g('showcaseItems(1,1,false).length') === 0, 'level 1 has nothing to present');
+let lessonsFine = true; try { g('VIEWS.lessons()'); } catch (e) { lessonsFine = false; console.log(e); }
+ok(lessonsFine && g('LESSONS.length') === 6, 'lesson library builds');
+g('sheetView=null');
+ok(g('!!coachTarget({action:"plow",view:"plot",arg:0}).rect'), 'coach points at the plot on the farm');
+g('sheetView="mill"');
+ok(g('coachTarget({action:"plow",view:"plot",arg:0}).hidden')===true, 'coach stays quiet while the player browses another window');
+g('sheetView="plot";sheetArg=0');
+ok(g('coachTarget({action:"plow",view:"plot",arg:0}).el').includes('plow:0'), 'coach points at the job button inside the window');
+g('sheetView=null');
 ok(!g('window.farmError'), 'no runtime error');
 if (fail) { console.log(fail + ' failed'); process.exit(1); }
 console.log('all passed');
