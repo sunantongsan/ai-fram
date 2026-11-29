@@ -45,13 +45,22 @@ var FACILITIES = {
   barn: { name: 'เสริมพื้นและผนังยุ้ง', lvl: 3, price: 3500, benefit: 'ลดข้าวที่เสียจากหนูและมอดลงครึ่งหนึ่ง' },
   yard: { name: 'ขยายลานตาก', lvl: 4, price: 4000, benefit: 'เพิ่มพื้นที่ตากจาก 1,500 เป็น 2,250 กก.' }
 };
-// Next era, shown locked so players see where the farm is heading.
-var NEXT_ERA = [
-  { icon: '🚜', name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6 },
-  { icon: '🌀', name: 'เครื่องนวดข้าว', lvl: 7 },
-  { icon: '🤖', name: 'หุ่นดำนา', lvl: 10 },
-  { icon: '🛸', name: 'โดรนพ่นยา', lvl: 12 },
+// Future phases stay in the plan until their gameplay ships.
+var FARM_PHASES = [
+  { lvl: 1, name: 'นาสามไร่', live: true, detail: 'ไถ ดำนา เกี่ยว ตาก และขายข้าวล็อตแรก' },
+  { lvl: 3, name: 'ตั้งหลัก', live: true, detail: 'เลี้ยงหุ่นช่วยงาน ต่อเติมบ้าน ปรับคันนา เสริมยุ้ง และขยายลานตาก' },
+  { lvl: 6, name: 'เครื่องทุ่นแรง', detail: 'โรงเก็บเครื่องมือ ควายเหล็ก และเครื่องนวดข้าว' },
+  { lvl: 10, name: 'ลุงมีเป็นผู้จัดการ', detail: 'โต๊ะสั่งงาน รถไถ และหุ่นดำนาเฉพาะทาง' },
+  { lvl: 12, name: 'รับงานสหกรณ์', detail: 'กระดานสัญญาส่งข้าว รถเกี่ยว โดรน และเครื่องอบ' },
+  { lvl: 16, name: 'ฟาร์มอัตโนมัติ', detail: 'แผนงานรายแปลง เซ็นเซอร์น้ำ และคิวเครื่องจักร' }
 ];
+function phaseAt(level) {
+  var current = FARM_PHASES[0];
+  for (var phase of FARM_PHASES) if (phase.live && level >= phase.lvl) current = phase;
+  return current;
+}
+function plotVisible(p) { return p.owned || D.lvl >= PLOT_BUY[p.id].lvl; }
+function coopOpen() { return D.lvl >= 2; }
 
 function xpNeed(lvl) { return Math.round(120 * Math.pow(lvl, 1.5)); }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -676,7 +685,7 @@ var ART_LIST = [
   // paddy field tiles (top-down 3/4 view, fill the whole picture, 3:2)
   'field_dry', 'field_plowed', 'field_seedling', 'field_young', 'field_heading', 'field_ripe', 'field_stubble',
   // buildings
-  'house', 'barn', 'yard_empty', 'yard_rice', 'mill', 'coop',
+  'house', 'barn', 'yard_empty', 'yard_rice', 'house_2', 'barn_2', 'yard_empty_2', 'yard_rice_2', 'mill', 'coop',
   // props
   'weed', 'bird', 'scarecrow', 'cat', 'cart', 'palm', 'plow', 'sickle', 'seedlings', 'bucket',
   // ground
@@ -884,7 +893,7 @@ function palm(x, y, s) {
 
 function drawHouse() {
   var h = L.house;
-  if (sprite(g, 'house', h.x, h.y + 40, 120)) return;
+  if (sprite(g, D.up.house && IMG.house_2 ? 'house_2' : 'house', h.x, h.y + 40, D.up.house ? 105 : 120)) return;
   g.save(); g.translate(h.x, h.y + 40);
   shadow(0, 0, 58);
   g.fillStyle = '#7b5232'; [-40, -14, 14, 40].forEach(function (x) { rr(x - 3, -34, 6, 34, 2); g.fill(); });  // stilts (ใต้ถุนสูง)
@@ -897,7 +906,7 @@ function drawHouse() {
 }
 function drawBarn() {
   var b = L.barn;
-  if (sprite(g, 'barn', b.x, b.y + 44, 104)) { barnFill(b); return; }
+  if (sprite(g, D.up.barn && IMG.barn_2 ? 'barn_2' : 'barn', b.x, b.y + 44, 104)) { barnFill(b); return; }
   g.save(); g.translate(b.x, b.y + 44);
   shadow(0, 0, 44);
   g.fillStyle = '#6d4a2c'; [-30, 0, 30].forEach(function (x) { rr(x - 3, -22, 6, 22, 2); g.fill(); });
@@ -914,7 +923,9 @@ function barnFill(b) {
 }
 function drawYard(t) {
   var y = L.yard, has = D.yard.kg > 0;
-  if (!tile(g, has ? 'yard_rice' : 'yard_empty', y.x - y.w / 2, y.y - y.h / 2, y.w, y.h)) {
+  var art = has ? 'yard_rice' : 'yard_empty';
+  if (D.up.yard && IMG[art + '_2']) art += '_2';
+  if (!tile(g, art, y.x - y.w / 2, y.y - y.h / 2, y.w, y.h)) {
     g.fillStyle = '#d9d2c3'; rr(y.x - y.w / 2, y.y - y.h / 2, y.w, y.h, 8); g.fill();
     g.strokeStyle = '#bfb6a4'; g.lineWidth = 2; g.stroke();
     if (has) {
@@ -958,7 +969,8 @@ function drawCart(x, y) {
   g.restore();
 }
 function drawCoop() {
-  var c = L.coop, open = D.lvl >= 2;
+  if (!coopOpen()) return;
+  var c = L.coop;
   if (!sprite(g, 'coop', c.x, c.y + 40, 110)) {
     g.save(); g.translate(c.x, c.y + 40); shadow(0, 0, 56);
     g.fillStyle = '#fff4d6'; rr(-52, -60, 104, 60, 6); g.fill();
@@ -969,8 +981,7 @@ function drawCoop() {
     g.fillStyle = '#7a5530'; rr(-11, -34, 22, 34, 3); g.fill();
     g.restore();
   }
-  if (!open) label(c.x, c.y - 56, '🔒 เปิดเลเวล 2', '#fff', '#6b7a6e');
-  else if (D.coop.loan) label(c.x, c.y - 56, 'หนี้ ' + baht(D.coop.loan.owed), '#fff', D.day > D.coop.loan.dueDay ? '#c0412f' : '#d0802a');
+  if (D.coop.loan) label(c.x, c.y - 56, 'หนี้ ' + baht(D.coop.loan.owed), '#fff', D.day > D.coop.loan.dueDay ? '#c0412f' : '#d0802a');
   else label(c.x, c.y - 56, '฿' + COOP_PRICE.toFixed(2) + ' ราคาประกัน', '#fff', '#2f7d3a');
 }
 function label(x, y, text, color, bg) {
@@ -986,6 +997,16 @@ function fieldKey(p) {
 }
 function drawPlot(p, t, selected) {
   var r = L.plot(p.id);
+  if (!plotVisible(p)) {
+    // Leave unclaimed land as meadow, without a purchase sign until its level opens.
+    for (var k = 0; k < 7; k++) {
+      var cx = r.x + 16 + ((k * 47 + p.id * 23) % (r.w - 30));
+      var cy = r.y + 18 + ((k * 29 + p.id * 11) % (r.h - 35));
+      ell(cx, cy, 4.5, 2, '#81b85f');
+      ell(cx + 3, cy - 2, 2, 3, '#8fc669');
+    }
+    return;
+  }
   // dike (คันนา)
   g.fillStyle = '#9c7a48'; rr(r.x - 4, r.y - 4, r.w + 8, r.h + 8, 12); g.fill();
   g.fillStyle = '#7fbf52'; rr(r.x - 4, r.y - 4, r.w + 8, 5, 3); g.fill();
@@ -994,12 +1015,19 @@ function drawPlot(p, t, selected) {
     g.fillStyle = 'rgba(0,0,0,.05)'; for (var i = 0; i < 6; i++) { ell(r.x + 20 + i * 28, r.y + 30 + (i % 2) * 40, 10, 5, 'rgba(60,120,30,.25)'); }
     var b = PLOT_BUY[p.id];
     label(r.x + r.w / 2, r.y + r.h / 2 - 6, '🪧 ขายที่นา 1 ไร่', '#5a3a0a', '#fff1c4');
-    label(r.x + r.w / 2, r.y + r.h / 2 + 18, baht(b.cost) + (D.lvl < b.lvl ? ' · Lv' + b.lvl : ''), '#fff', D.lvl < b.lvl ? '#8a8a8a' : '#e08a1e');
+    label(r.x + r.w / 2, r.y + r.h / 2 + 18, baht(b.cost), '#fff', '#e08a1e');
     return;
   }
   g.save(); rr(r.x, r.y, r.w, r.h, 9); g.clip();
   drawPaddy(p, r, t);
   g.restore();
+  if (p.improved) {
+    // Irrigation channel and a timber sluice on the improved field boundary.
+    g.fillStyle = '#446e69'; rr(r.x, r.y + r.h - 5, r.w, 6, 3); g.fill();
+    g.fillStyle = '#83c3ba'; rr(r.x + 2, r.y + r.h - 4, r.w - 4, 3, 2); g.fill();
+    g.fillStyle = '#8a5a34'; g.fillRect(r.x + 10, r.y + r.h - 9, 13, 3);
+    g.fillRect(r.x + 11, r.y + r.h - 10, 2, 9); g.fillRect(r.x + 20, r.y + r.h - 10, 2, 9);
+  }
   // weeds
   for (var w = 0; w < p.weeds; w++) {
     var wx = r.x + 30 + w * 50, wy = r.y + r.h - 22;
@@ -1481,6 +1509,7 @@ function watchAd(onEarned) {
 // ---- top bar ----
 function hud(t) {
   $('lvl').textContent = D.lvl;
+  $('coop-button').hidden = !coopOpen();
   $('xpfill').style.width = Math.min(100, D.xp / xpNeed(D.lvl) * 100) + '%';
   $('money').textContent = fmt(D.money);
   var clock = $('work-clock'), minutes = Math.max(0, Math.ceil((D.clockUntil - t) / 60000));
@@ -1546,10 +1575,10 @@ function secs(ms) { ms = Math.max(0, ms); var m = Math.floor(ms / 60000), s = Ma
 var STATE_NAME = { dry: 'ดินแห้ง', stubble: 'ตอซัง (เพิ่งเกี่ยว)', plowed: 'ไถแล้ว พร้อมดำนา', grow: 'ข้าวกำลังโต', ripe: 'ข้าวสุก พร้อมเกี่ยว' };
 function facilityCard(key, plotId) {
   var f = FACILITIES[key], owned = key === 'field' ? D.plots[plotId].improved : D.up[key];
+  if (!owned && D.lvl < f.lvl) return '';
   var detail = '<b>' + f.name + '</b><p>' + f.benefit + '</p>';
   if (owned) return '<div class="box">' + detail + '<span class="tag green">ระดับ 2 แล้ว</span></div>';
-  var lock = D.lvl < f.lvl;
-  return '<div class="box">' + detail + btn('facility', key + (key === 'field' ? ':' + plotId : ''), (lock ? 'ปลดล็อก Lv' + f.lvl + ' · ' : 'อัปเกรด · ') + baht(f.price), 'gold', lock || D.money < f.price) + '</div>';
+  return '<div class="box">' + detail + btn('facility', key + (key === 'field' ? ':' + plotId : ''), 'อัปเกรด · ' + baht(f.price), 'gold', D.money < f.price) + '</div>';
 }
 var VIEWS = {
   intro: function () {
@@ -1570,11 +1599,22 @@ var VIEWS = {
       (r.dung > 0 ? '<p>🟤 เจ้าทุยทำปุ๋ยคอกได้ +' + r.dung + ' กระสอบ</p>' : '<p class="note">เจ้าทุยทำปุ๋ยคอกให้ทุก 15 นาที</p>') +
       '<div class="row">' + btn('close', '', 'รับ', '') + btn('adWelcome', '', '▶️ ดูวิดีโอ รับปุ๋ยคอก +2', 'gold') + '</div>' };
   },
+  phases: function () {
+    var current = phaseAt(D.lvl);
+    var body = '<p>เลเวล ' + D.lvl + ' · ประสบการณ์ ' + fmt(D.xp) + ' / ' + fmt(xpNeed(D.lvl)) + '</p>';
+    FARM_PHASES.forEach(function (phase, i) {
+      var status = !phase.live ? 'อยู่ในแผน' : phase === current ? 'กำลังเล่น' : D.lvl < phase.lvl ? 'ยังไม่ถึงเลเวล' : 'ผ่านแล้ว';
+      body += '<div class="box"><b>เฟส ' + (i + 1) + ' · ' + phase.name + '</b> <span class="tag' + (phase === current ? ' green' : '') + '">' + status + '</span><p>Lv' + phase.lvl + ' · ' + phase.detail + '</p></div>';
+    });
+    return { title: 'แผนพัฒนาฟาร์ม', body: body };
+  },
   level: function () {
     var n = D.levelNotice;
     if (!n) return null;
     var catalog = unlocksFor(n.from, n.lvl, n.gift);
     var body = catalog.un.length ? '<p>ปลดล็อกแล้ว</p><ul>' + catalog.un.map(function (u) { return '<li>' + u + '</li>'; }).join('') + '</ul>' : '<p>เก่งมาก! เก็บประสบการณ์จากการทำนาต่อได้เลย</p>';
+    var phase = phaseAt(n.lvl);
+    if (phase.lvl >= n.from && phase.lvl > 1) body = '<div class="box"><b>เข้าสู่เฟส ' + (FARM_PHASES.indexOf(phase) + 1) + ' · ' + phase.name + '</b><p>' + phase.detail + '</p></div>' + body;
     body += '<div class="row">' + catalog.links.map(function (l, i) { return btn('visitUnlock', i, l.title, 'gold'); }).join('') + '</div>';
     return { title: '⭐ เลเวล ' + n.lvl + '!', body: body + btn('close', '', 'เยี่ยม!', 'green big') };
   },
@@ -1676,7 +1716,8 @@ var VIEWS = {
     if (D.fertCost > 1) body += '<p class="note warn">ปุ๋ยแพงช่วงนี้ — ใช้ปุ๋ยคอกจากเจ้าทุยแทนได้ (มี ' + D.inv.dung + ')</p>';
     body += btn('openClock', '', '⏱ นาฬิกาทำงาน · ทำนาอัตโนมัติ');
     body += facilityCard('house');
-    body += '<h4>เครื่องมือ</h4><div class="cards">' + Object.keys(UPGRADES).map(function (k) {
+    var available = Object.keys(UPGRADES).filter(function (k) { return D.up[k] || D.lvl >= UPGRADES[k].lvl; });
+    if (available.length) body += '<h4>เครื่องมือ</h4><div class="cards">' + available.map(function (k) {
       var u = UPGRADES[k], have = D.up[k], lock = D.lvl < u.lvl;
       if (k === 'robot' && have) {
         var action = '<span class="tag">ต่อเติมบ้านเพื่อเพิ่มที่พัก</span>';
@@ -1688,7 +1729,7 @@ var VIEWS = {
       return '<div class="card' + (have ? ' have' : lock ? ' off' : '') + '"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>' + u.desc + offer + '</small>' +
         (have ? '<span class="tag green">มีแล้ว</span>' : lock ? '<span class="tag">🔒 Lv' + u.lvl + '</span>' : btn('upg', k, baht(u.price), 'gold', D.money < u.price)) + '</div>';
     }).join('') + '</div>';
-    body += '<h4>ยุคถัดไป</h4><div class="cards">' + NEXT_ERA.map(function (e) { return '<div class="card off"><div class="ci">' + e.icon + '</div><b>' + e.name + '</b><span class="tag">🔒 เร็ว ๆ นี้ · Lv' + e.lvl + '</span></div>'; }).join('') + '</div>';
+    body += btn('phases', '', 'ดูแผนพัฒนาฟาร์ม');
     var help = t < D.help.ready ? 'ลงแขกได้อีกใน ' + secs(D.help.ready - t) : '';
     body += '<div class="box"><b>🤝 ลงแขก</b><p class="note">ชวนเพื่อนบ้านมาช่วย งานเร็ว x3 นาน 90 วิ · ฟรีวันละครั้ง แต่ต้องไปช่วยเขาคืนทีหลัง</p>' + btn('help', '', help || 'ชวนเพื่อนบ้าน', 'green', !!help) + '</div>';
     return { title: '🏠 บ้านลุงมี · ร้านค้า', body: body };
@@ -1723,6 +1764,7 @@ function queueHtml(t, only) {
 }
 
 var ACT = {
+  phases: function () { openSheet('phases'); },
   facility: function (arg) {
     var parts = arg.split(':');
     if (upgradeFacility(parts[0], Number(parts[1]))) toast(FACILITIES[parts[0]].name + ' สำเร็จ', 'green');
@@ -1790,12 +1832,16 @@ function hitTest(x, y) {
       return { k: who === 'buffalo' ? 'tui' : who };
     }
   }
-  for (var i = 0; i < D.plots.length; i++) { var r = L.plot(i); if (x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) return { k: 'plot', i: i }; }
-  if (Math.abs(x - L.house.x) < 62 && y > L.house.y - 80 && y < L.house.y + 46) return { k: 'shop' };
+  for (var i = 0; i < D.plots.length; i++) {
+    if (!plotVisible(D.plots[i])) continue;
+    var r = L.plot(i);
+    if (x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) return { k: 'plot', i: i };
+  }
+  if (Math.abs(x - L.house.x) < (D.up.house ? 70 : 62) && y > L.house.y - 80 && y < L.house.y + 46) return { k: 'shop' };
   if (Math.abs(x - L.barn.x) < 50 && y > L.barn.y - 70 && y < L.barn.y + 50) return { k: 'barn' };
   var yd = L.yard; if (Math.abs(x - yd.x) < yd.w / 2 + 6 && Math.abs(y - yd.y) < yd.h / 2 + 14) return { k: 'barn' };
   if (Math.abs(x - L.mill.x) < 70 && y > L.mill.y - 80 && y < L.mill.y + 50) return { k: 'mill' };
-  if (Math.abs(x - L.coop.x) < 66 && y > L.coop.y - 80 && y < L.coop.y + 50) return { k: 'coop' };
+  if (coopOpen() && Math.abs(x - L.coop.x) < 66 && y > L.coop.y - 80 && y < L.coop.y + 50) return { k: 'coop' };
   return null;
 }
 function onTap(px, py) {
@@ -1852,7 +1898,7 @@ function boot() {
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
   $('work-clock').addEventListener('click', function () { openSheet('clock'); });
   $('goal').addEventListener('click', openLessonTarget);
-  $('lvl').addEventListener('click', openLevelNotice);
+  $('lvl').addEventListener('click', function () { if (D.levelNotice) openLevelNotice(); else openSheet('phases'); });
   $('sheet').addEventListener('click', onSheetClick);
   document.querySelectorAll('#dock [data-open]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-open'); if (sheetView === v) closeSheet(); else openSheet(v); }); });
   if (!D.intro) openSheet('intro');

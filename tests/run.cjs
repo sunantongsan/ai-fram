@@ -162,6 +162,14 @@ g("D.up.cat=1;D.barn.kg=3000");
 ok(g("barnLossRate()===0.001 && !upgradeFacility('yard') && yardCapacity()===1500"), 'cat stacks with granary and drying-yard unlock checks level');
 g("D.lvl=4;upgradeFacility('yard')");
 ok(g("toYard()===2250 && D.barn.kg===750 && D.yard.kg===2250"), 'upgraded drying yard accepts its full increased capacity');
+g("D=freshSave();ensureMarket(now());hud(now());var land4=plotCenter(3)");
+ok(g("$('coop-button').hidden && !hitTest(L.coop.x,L.coop.y) && !hitTest(land4.x,land4.y) && !VIEWS.shop(0,now()).body.includes('data-act=\"upg\"')"), 'first farm hides unopened places, plots, and shop equipment');
+g("gainXp(xpNeed(1));hud(now())");
+ok(g("!$('coop-button').hidden && hitTest(L.coop.x,L.coop.y).k==='coop' && hitTest(land4.x,land4.y).i===3 && VIEWS.shop(0,now()).body.includes(UPGRADES.plow.name)"), 'level two reveals matching map and shop destinations');
+g("D.levelNotice=null;gainXp(xpNeed(2))");
+ok(g("VIEWS.level().body.includes('เข้าสู่เฟส 2') && VIEWS.shop(0,now()).body.includes(FACILITIES.house.name) && !VIEWS.barn(0,now()).body.includes(FACILITIES.yard.name)"), 'phase two announces and shows only currently unlocked facilities');
+g("D.lvl=16");
+ok(g("phaseAt(D.lvl).name==='ตั้งหลัก' && VIEWS.phases().body.includes('อยู่ในแผน') && !VIEWS.shop(0,now()).body.includes('เครื่องนวด')"), 'future equipment is preview-only even on a high-level save');
 ok(!g('window.farmError'), 'no runtime error');
 if (fail) { console.log(fail + ' failed'); process.exit(1); }
 console.log('all passed');

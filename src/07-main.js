@@ -13,12 +13,16 @@ function hitTest(x, y) {
       return { k: who === 'buffalo' ? 'tui' : who };
     }
   }
-  for (var i = 0; i < D.plots.length; i++) { var r = L.plot(i); if (x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) return { k: 'plot', i: i }; }
-  if (Math.abs(x - L.house.x) < 62 && y > L.house.y - 80 && y < L.house.y + 46) return { k: 'shop' };
+  for (var i = 0; i < D.plots.length; i++) {
+    if (!plotVisible(D.plots[i])) continue;
+    var r = L.plot(i);
+    if (x >= r.x - 4 && x <= r.x + r.w + 4 && y >= r.y - 4 && y <= r.y + r.h + 4) return { k: 'plot', i: i };
+  }
+  if (Math.abs(x - L.house.x) < (D.up.house ? 70 : 62) && y > L.house.y - 80 && y < L.house.y + 46) return { k: 'shop' };
   if (Math.abs(x - L.barn.x) < 50 && y > L.barn.y - 70 && y < L.barn.y + 50) return { k: 'barn' };
   var yd = L.yard; if (Math.abs(x - yd.x) < yd.w / 2 + 6 && Math.abs(y - yd.y) < yd.h / 2 + 14) return { k: 'barn' };
   if (Math.abs(x - L.mill.x) < 70 && y > L.mill.y - 80 && y < L.mill.y + 50) return { k: 'mill' };
-  if (Math.abs(x - L.coop.x) < 66 && y > L.coop.y - 80 && y < L.coop.y + 50) return { k: 'coop' };
+  if (coopOpen() && Math.abs(x - L.coop.x) < 66 && y > L.coop.y - 80 && y < L.coop.y + 50) return { k: 'coop' };
   return null;
 }
 function onTap(px, py) {
@@ -75,7 +79,7 @@ function boot() {
   cv.addEventListener('pointerup', function (e) { if (down && Math.abs(e.clientX - down.x) < 14 && Math.abs(e.clientY - down.y) < 14) onTap(e.clientX, e.clientY); down = null; });
   $('work-clock').addEventListener('click', function () { openSheet('clock'); });
   $('goal').addEventListener('click', openLessonTarget);
-  $('lvl').addEventListener('click', openLevelNotice);
+  $('lvl').addEventListener('click', function () { if (D.levelNotice) openLevelNotice(); else openSheet('phases'); });
   $('sheet').addEventListener('click', onSheetClick);
   document.querySelectorAll('#dock [data-open]').forEach(function (b) { b.addEventListener('click', function () { var v = b.getAttribute('data-open'); if (sheetView === v) closeSheet(); else openSheet(v); }); });
   if (!D.intro) openSheet('intro');

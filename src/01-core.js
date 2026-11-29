@@ -43,13 +43,22 @@ var FACILITIES = {
   barn: { name: 'เสริมพื้นและผนังยุ้ง', lvl: 3, price: 3500, benefit: 'ลดข้าวที่เสียจากหนูและมอดลงครึ่งหนึ่ง' },
   yard: { name: 'ขยายลานตาก', lvl: 4, price: 4000, benefit: 'เพิ่มพื้นที่ตากจาก 1,500 เป็น 2,250 กก.' }
 };
-// Next era, shown locked so players see where the farm is heading.
-var NEXT_ERA = [
-  { icon: '🚜', name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6 },
-  { icon: '🌀', name: 'เครื่องนวดข้าว', lvl: 7 },
-  { icon: '🤖', name: 'หุ่นดำนา', lvl: 10 },
-  { icon: '🛸', name: 'โดรนพ่นยา', lvl: 12 },
+// Future phases stay in the plan until their gameplay ships.
+var FARM_PHASES = [
+  { lvl: 1, name: 'นาสามไร่', live: true, detail: 'ไถ ดำนา เกี่ยว ตาก และขายข้าวล็อตแรก' },
+  { lvl: 3, name: 'ตั้งหลัก', live: true, detail: 'เลี้ยงหุ่นช่วยงาน ต่อเติมบ้าน ปรับคันนา เสริมยุ้ง และขยายลานตาก' },
+  { lvl: 6, name: 'เครื่องทุ่นแรง', detail: 'โรงเก็บเครื่องมือ ควายเหล็ก และเครื่องนวดข้าว' },
+  { lvl: 10, name: 'ลุงมีเป็นผู้จัดการ', detail: 'โต๊ะสั่งงาน รถไถ และหุ่นดำนาเฉพาะทาง' },
+  { lvl: 12, name: 'รับงานสหกรณ์', detail: 'กระดานสัญญาส่งข้าว รถเกี่ยว โดรน และเครื่องอบ' },
+  { lvl: 16, name: 'ฟาร์มอัตโนมัติ', detail: 'แผนงานรายแปลง เซ็นเซอร์น้ำ และคิวเครื่องจักร' }
 ];
+function phaseAt(level) {
+  var current = FARM_PHASES[0];
+  for (var phase of FARM_PHASES) if (phase.live && level >= phase.lvl) current = phase;
+  return current;
+}
+function plotVisible(p) { return p.owned || D.lvl >= PLOT_BUY[p.id].lvl; }
+function coopOpen() { return D.lvl >= 2; }
 
 function xpNeed(lvl) { return Math.round(120 * Math.pow(lvl, 1.5)); }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }

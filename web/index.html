@@ -68,7 +68,7 @@ body:has(#sheet.open) #goal{display:none}
 <body>
 <canvas id="world"></canvas>
 <div id="top">
-  <button class="lv" id="lvl" aria-label="ดูประกาศเลเวลอัป">1</button><div class="xp"><i id="xpfill"></i></div>
+  <button class="lv" id="lvl" aria-label="ดูเลเวลและแผนพัฒนาฟาร์ม">1</button><div class="xp"><i id="xpfill"></i></div>
   <span class="pill" id="money-pill">💰 <span id="money">0</span></span>
   <span class="pill">🌱 <span id="inv-seed">0</span></span>
   <span class="pill">🧪 <span id="inv-fert">0</span></span>
@@ -85,7 +85,7 @@ body:has(#sheet.open) #goal{display:none}
   <button data-open="shop">🏠<small>ร้านค้า</small></button>
   <button data-open="barn">🌾<small>ยุ้งฉาง</small></button>
   <button data-open="mill">🏭<small>โรงสี</small></button>
-  <button data-open="coop">🤝<small>สหกรณ์</small></button>
+  <button id="coop-button" data-open="coop" hidden>🤝<small>สหกรณ์</small></button>
   <button data-open="news">📰<small>ข่าว</small><span class="dot" id="news-dot" hidden></span></button>
 </div>
 <div id="adsim" hidden>▶️ วิดีโอโฆษณา (ทดสอบ)…</div>

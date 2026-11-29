@@ -48,6 +48,7 @@ function watchAd(onEarned) {
 // ---- top bar ----
 function hud(t) {
   $('lvl').textContent = D.lvl;
+  $('coop-button').hidden = !coopOpen();
   $('xpfill').style.width = Math.min(100, D.xp / xpNeed(D.lvl) * 100) + '%';
   $('money').textContent = fmt(D.money);
   var clock = $('work-clock'), minutes = Math.max(0, Math.ceil((D.clockUntil - t) / 60000));
@@ -113,10 +114,10 @@ function secs(ms) { ms = Math.max(0, ms); var m = Math.floor(ms / 60000), s = Ma
 var STATE_NAME = { dry: 'ดินแห้ง', stubble: 'ตอซัง (เพิ่งเกี่ยว)', plowed: 'ไถแล้ว พร้อมดำนา', grow: 'ข้าวกำลังโต', ripe: 'ข้าวสุก พร้อมเกี่ยว' };
 function facilityCard(key, plotId) {
   var f = FACILITIES[key], owned = key === 'field' ? D.plots[plotId].improved : D.up[key];
+  if (!owned && D.lvl < f.lvl) return '';
   var detail = '<b>' + f.name + '</b><p>' + f.benefit + '</p>';
   if (owned) return '<div class="box">' + detail + '<span class="tag green">ระดับ 2 แล้ว</span></div>';
-  var lock = D.lvl < f.lvl;
-  return '<div class="box">' + detail + btn('facility', key + (key === 'field' ? ':' + plotId : ''), (lock ? 'ปลดล็อก Lv' + f.lvl + ' · ' : 'อัปเกรด · ') + baht(f.price), 'gold', lock || D.money < f.price) + '</div>';
+  return '<div class="box">' + detail + btn('facility', key + (key === 'field' ? ':' + plotId : ''), 'อัปเกรด · ' + baht(f.price), 'gold', D.money < f.price) + '</div>';
 }
 var VIEWS = {
   intro: function () {
@@ -137,11 +138,22 @@ var VIEWS = {
       (r.dung > 0 ? '<p>🟤 เจ้าทุยทำปุ๋ยคอกได้ +' + r.dung + ' กระสอบ</p>' : '<p class="note">เจ้าทุยทำปุ๋ยคอกให้ทุก 15 นาที</p>') +
       '<div class="row">' + btn('close', '', 'รับ', '') + btn('adWelcome', '', '▶️ ดูวิดีโอ รับปุ๋ยคอก +2', 'gold') + '</div>' };
   },
+  phases: function () {
+    var current = phaseAt(D.lvl);
+    var body = '<p>เลเวล ' + D.lvl + ' · ประสบการณ์ ' + fmt(D.xp) + ' / ' + fmt(xpNeed(D.lvl)) + '</p>';
+    FARM_PHASES.forEach(function (phase, i) {
+      var status = !phase.live ? 'อยู่ในแผน' : phase === current ? 'กำลังเล่น' : D.lvl < phase.lvl ? 'ยังไม่ถึงเลเวล' : 'ผ่านแล้ว';
+      body += '<div class="box"><b>เฟส ' + (i + 1) + ' · ' + phase.name + '</b> <span class="tag' + (phase === current ? ' green' : '') + '">' + status + '</span><p>Lv' + phase.lvl + ' · ' + phase.detail + '</p></div>';
+    });
+    return { title: 'แผนพัฒนาฟาร์ม', body: body };
+  },
   level: function () {
     var n = D.levelNotice;
     if (!n) return null;
     var catalog = unlocksFor(n.from, n.lvl, n.gift);
     var body = catalog.un.length ? '<p>ปลดล็อกแล้ว</p><ul>' + catalog.un.map(function (u) { return '<li>' + u + '</li>'; }).join('') + '</ul>' : '<p>เก่งมาก! เก็บประสบการณ์จากการทำนาต่อได้เลย</p>';
+    var phase = phaseAt(n.lvl);
+    if (phase.lvl >= n.from && phase.lvl > 1) body = '<div class="box"><b>เข้าสู่เฟส ' + (FARM_PHASES.indexOf(phase) + 1) + ' · ' + phase.name + '</b><p>' + phase.detail + '</p></div>' + body;
     body += '<div class="row">' + catalog.links.map(function (l, i) { return btn('visitUnlock', i, l.title, 'gold'); }).join('') + '</div>';
     return { title: '⭐ เลเวล ' + n.lvl + '!', body: body + btn('close', '', 'เยี่ยม!', 'green big') };
   },
@@ -243,7 +255,8 @@ var VIEWS = {
     if (D.fertCost > 1) body += '<p class="note warn">ปุ๋ยแพงช่วงนี้ — ใช้ปุ๋ยคอกจากเจ้าทุยแทนได้ (มี ' + D.inv.dung + ')</p>';
     body += btn('openClock', '', '⏱ นาฬิกาทำงาน · ทำนาอัตโนมัติ');
     body += facilityCard('house');
-    body += '<h4>เครื่องมือ</h4><div class="cards">' + Object.keys(UPGRADES).map(function (k) {
+    var available = Object.keys(UPGRADES).filter(function (k) { return D.up[k] || D.lvl >= UPGRADES[k].lvl; });
+    if (available.length) body += '<h4>เครื่องมือ</h4><div class="cards">' + available.map(function (k) {
       var u = UPGRADES[k], have = D.up[k], lock = D.lvl < u.lvl;
       if (k === 'robot' && have) {
         var action = '<span class="tag">ต่อเติมบ้านเพื่อเพิ่มที่พัก</span>';
@@ -255,7 +268,7 @@ var VIEWS = {
       return '<div class="card' + (have ? ' have' : lock ? ' off' : '') + '"><div class="ci">' + u.icon + '</div><b>' + u.name + '</b><small>' + u.desc + offer + '</small>' +
         (have ? '<span class="tag green">มีแล้ว</span>' : lock ? '<span class="tag">🔒 Lv' + u.lvl + '</span>' : btn('upg', k, baht(u.price), 'gold', D.money < u.price)) + '</div>';
     }).join('') + '</div>';
-    body += '<h4>ยุคถัดไป</h4><div class="cards">' + NEXT_ERA.map(function (e) { return '<div class="card off"><div class="ci">' + e.icon + '</div><b>' + e.name + '</b><span class="tag">🔒 เร็ว ๆ นี้ · Lv' + e.lvl + '</span></div>'; }).join('') + '</div>';
+    body += btn('phases', '', 'ดูแผนพัฒนาฟาร์ม');
     var help = t < D.help.ready ? 'ลงแขกได้อีกใน ' + secs(D.help.ready - t) : '';
     body += '<div class="box"><b>🤝 ลงแขก</b><p class="note">ชวนเพื่อนบ้านมาช่วย งานเร็ว x3 นาน 90 วิ · ฟรีวันละครั้ง แต่ต้องไปช่วยเขาคืนทีหลัง</p>' + btn('help', '', help || 'ชวนเพื่อนบ้าน', 'green', !!help) + '</div>';
     return { title: '🏠 บ้านลุงมี · ร้านค้า', body: body };
@@ -290,6 +303,7 @@ function queueHtml(t, only) {
 }
 
 var ACT = {
+  phases: function () { openSheet('phases'); },
   facility: function (arg) {
     var parts = arg.split(':');
     if (upgradeFacility(parts[0], Number(parts[1]))) toast(FACILITIES[parts[0]].name + ' สำเร็จ', 'green');
