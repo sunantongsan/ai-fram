@@ -163,11 +163,7 @@ function drawPlot(p, t, selected) {
     return;
   }
   g.save(); rr(r.x, r.y, r.w, r.h, 9); g.clip();
-  if (!tile(g, fieldKey(p), r.x, r.y, r.w, r.h)) drawFieldPlaceholder(p, r, t);
-  // water sheen
-  if ((p.st === 'grow' || p.st === 'plowed') && p.water > 5) {
-    g.fillStyle = 'rgba(90,170,220,' + (0.08 + p.water / 100 * 0.22) + ')'; g.fillRect(r.x, r.y, r.w, r.h);
-  }
+  drawPaddy(p, r, t);
   g.restore();
   // weeds
   for (var w = 0; w < p.weeds; w++) {
@@ -209,88 +205,9 @@ function drawFieldPlaceholder(p, r, t) {
     else for (var s = 0; s < 40; s++) { var sx = r.x + 8 + (s * 37 % (r.w - 16)), sy = r.y + 10 + (s * 53 % (r.h - 20)); g.fillStyle = '#b08a4a'; g.fillRect(sx, sy, 2, 7); }
     return;
   }
-  // growing or ripe: rows of rice tufts
-  g.fillStyle = '#7a6a3a'; g.fillRect(r.x, r.y, r.w, r.h);
-  var stage = p.st === 'ripe' ? 1 : p.p, ripe = p.st === 'ripe';
-  var hgt = 6 + stage * 16, col = ripe ? '#e8b830' : stage > 0.6 ? '#5cae34' : '#78c84a';
-  for (var row = 0; row < 6; row++) for (var k = 0; k < 9; k++) {
-    var x = r.x + 12 + k * 19 + (row % 2) * 6, y = r.y + 22 + row * 17;
-    var sway = Math.sin(t / 700 + k * 0.6 + row) * stage * 2;
-    g.fillStyle = col;
-    for (var b = -1; b <= 1; b++) { g.save(); g.translate(x, y); g.rotate(b * 0.3 + sway * 0.05); rr(-1.5, -hgt, 3, hgt, 1.5); g.fill(); g.restore(); }
-    if (stage > 0.6 || ripe) { ell(x + sway, y - hgt, 3, 4, ripe ? '#f4cf4a' : '#a8d060'); }
-  }
+  g.fillStyle = '#789580'; g.fillRect(r.x, r.y, r.w, r.h);
 }
 
-// Characters: one picture each (front/back); walking and working are code animation (bob, squash, lean).
-function drawFarmer(t) {
-  var w = W.farmer, away = t < D.help.awayUntil;
-  if (away) return;
-  var bob = w.moving ? Math.abs(Math.sin(t / 110)) * 4 : 0, sq = 1, st = 1, lean = 0;
-  if (w.working) { var k = Math.sin(t / 160); sq = 1 + k * 0.06; st = 1 - k * 0.08; lean = 0.15 + k * 0.1; }
-  else if (w.moving) { st = 1 + Math.sin(t / 55) * 0.04; }
-  var back = w.moving && W.farmer.vy < 0;
-  shadow(w.x, w.y, 13);
-  g.save(); g.translate(w.x, w.y - bob); g.rotate(lean * w.face);
-  if (!sprite(g, back ? 'farmer_back' : 'farmer_front', 0, 0, 54, w.face < 0, sq, st)) {
-    g.scale(sq * (w.face < 0 ? -1 : 1), st);
-    g.fillStyle = '#2f3f7a'; rr(-9, -12, 7, 12, 3); g.fill(); rr(2, -12, 7, 12, 3); g.fill();      // legs
-    g.fillStyle = '#34478f'; rr(-12, -32, 24, 22, 8); g.fill();                                       // indigo shirt
-    ell(0, -38, 9, 9, '#e9b98a');                                                                     // head
-    g.fillStyle = '#2a2a2a'; g.fillRect(2, -40, 2.5, 3);
-    g.fillStyle = '#e3c27a'; g.beginPath(); g.moveTo(-17, -42); g.lineTo(0, -56); g.lineTo(17, -42); g.closePath(); g.fill();   // งอบ hat
-    g.strokeStyle = '#b8964a'; g.lineWidth = 1; g.stroke();
-  }
-  // tool in hand while working
-  var q = D.tasks.farmer[0];
-  if (w.working && q) {
-    var tool = { harvest: 'sickle', plant: 'seedlings', water: 'bucket', fert: 'bucket', weed: null }[q.kind];
-    g.save(); g.translate(12 * w.face, -22); g.rotate(Math.sin(t / 160) * 0.6 * w.face);
-    if (!tool || !sprite(g, tool, 0, 8, 18, w.face < 0)) {
-      if (q.kind === 'harvest') { g.strokeStyle = '#9aa'; g.lineWidth = 3; g.beginPath(); g.arc(0, -6, 7, -Math.PI, 0); g.stroke(); }
-      else if (q.kind === 'plant') ell(0, -2, 5, 7, '#78c84a');
-      else if (q.kind === 'weed') ell(0, -2, 5, 5, '#4a8a2a');
-      else { g.fillStyle = q.kind === 'fert' ? '#fff' : '#6aa8d8'; rr(-5, -8, 10, 12, 3); g.fill(); }
-    }
-    g.restore();
-  }
-  g.restore();
-  if (t < D.help.until) label(w.x, w.y - 66, '🤝 ลงแขก x3', '#fff', '#2f7d3a');
-}
-function drawBuffalo(t) {
-  var w = W.buffalo, happy = D.tui.happy > 80 || t < (W.buffalo.heartUntil || 0);
-  var bob = w.moving ? Math.abs(Math.sin(t / 150)) * 3 : 0, sq = 1, st = 1;
-  if (w.working) { var k = Math.sin(t / 220); sq = 1 + k * 0.05; st = 1 - k * 0.05; }
-  else if (!w.moving) { st = 1 + Math.sin(t / 600) * 0.025; }            // breathing
-  var back = w.moving && W.buffalo.vy < 0;
-  // the plough behind the buffalo
-  if (w.working && D.tasks.buffalo[0]) {
-    var px = w.x - 34 * w.face;
-    if (!sprite(g, 'plow', px, w.y, 26, w.face < 0)) { g.strokeStyle = '#6a4a2a'; g.lineWidth = 3; g.beginPath(); g.moveTo(w.x - 14 * w.face, w.y - 16); g.lineTo(px, w.y - 4); g.lineTo(px - 6 * w.face, w.y + 2); g.stroke(); }
-    if (Math.random() < 0.3) FX.push({ x: px, y: w.y, dirt: true, t: 0, vx: rnd(-10, 10) });
-  }
-  shadow(w.x, w.y, 26);
-  g.save(); g.translate(w.x, w.y - bob);
-  var key = back ? 'tui_back' : happy ? 'tui_happy' : 'tui_front';
-  if (!sprite(g, key, 0, 0, 52, w.face < 0, sq, st) && !(key === 'tui_happy' && sprite(g, 'tui_front', 0, 0, 52, w.face < 0, sq, st))) {
-    g.scale(sq * (w.face < 0 ? -1 : 1), st);
-    g.fillStyle = '#4a4f57';
-    [-16, -6, 8, 18].forEach(function (x, i) { rr(x - 3.5, -14 + (w.moving ? Math.sin(t / 110 + i * 1.6) * 2 : 0), 7, 14, 3); g.fill(); });   // legs
-    ell(0, -24, 26, 15, '#5a606a');                     // body
-    ell(-4, -20, 18, 8, '#666c76');
-    ell(25, -30, 13, 12, '#5a606a');                    // head
-    ell(31, -25, 7, 5.5, '#c9a0a4');                    // nose
-    g.fillStyle = '#222'; g.fillRect(28, -27, 1.8, 1.8); g.fillRect(32, -27, 1.8, 1.8);
-    g.fillStyle = '#fff'; ell(23, -34, 3.6, 3.6, '#fff'); ell(23.6, -34, 2, 2.4, '#1a1a1a');
-    if (happy) { g.strokeStyle = '#1a1a1a'; g.lineWidth = 1.5; g.beginPath(); g.arc(23, -33, 3, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
-    g.strokeStyle = '#d8d0c0'; g.lineWidth = 4; g.lineCap = 'round';   // big curved horns
-    g.beginPath(); g.moveTo(20, -40); g.quadraticCurveTo(8, -54, 22, -56); g.stroke();
-    g.beginPath(); g.moveTo(29, -41); g.quadraticCurveTo(40, -55, 30, -58); g.stroke();
-    g.lineCap = 'butt';
-    g.strokeStyle = '#4a4f57'; g.lineWidth = 2; g.beginPath(); g.moveTo(-26, -26); g.quadraticCurveTo(-34, -18 + Math.sin(t / 300) * 4, -30, -10); g.stroke();   // tail
-  }
-  g.restore();
-}
 function drawCat(t) {
   if (!D.up.cat) return;
   var x = L.barn.x - 40, y = L.barn.y + 50;
@@ -319,10 +236,7 @@ function drawFX(dt) {
   }
 }
 
-var lastPos = {};
 function render(t, dt, selected) {
-  // walking direction (for front/back pictures)
-  ['farmer', 'buffalo'].forEach(function (k) { var w = W[k], lp = lastPos[k] || w; w.vy = w.y - lp.y; lastPos[k] = { y: w.y }; });
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#9fd86f'; g.fillRect(0, 0, cv.width, cv.height);
   g.setTransform(VIEW.s, 0, 0, VIEW.s, VIEW.ox, VIEW.oy);

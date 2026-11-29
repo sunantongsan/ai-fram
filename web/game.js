@@ -374,26 +374,54 @@ function harvestPlot(p, t) {
   onToast('เกี่ยวได้ข้าวเปลือก ' + fmt(kg) + ' กก. เข้ายุ้งฉาง (ความชื้น ' + moist + '%)', 'green');
 }
 
+// Four passes follow the same planting order as the clumps drawn in the field.
+function rowWork(kind) { return kind === 'plow' || kind === 'plant' || kind === 'harvest'; }
+function fieldPosition(plot, progress, kind) {
+  var r = L.plot(plot), pass = Math.min(progress, 0.999999) * 4;
+  var row = Math.floor(pass), part = pass - row, dir = row % 2 ? -1 : 1;
+  var along = Math.min(1, part / 0.86);
+  var turn = row < 3 ? Math.max(0, (part - 0.86) / 0.14) : 0;
+  var x;
+  if (kind === 'plow') {
+    x = r.x + 20 + (r.w - 40) * (dir > 0 ? along : 1 - along);
+  } else {
+    // Strike each of seven hills before stepping to the next one.
+    var cycle = along * 7, hill = Math.min(6, Math.floor(cycle));
+    var step = clamp((cycle - hill - .6) / .4, 0, 1);
+    var pos = Math.min(6, hill + step * step * (3 - 2 * step));
+    x = r.x + 12 + 24 * (dir > 0 ? pos : 6 - pos) - dir * 9 * (1 - 2 * turn);
+  }
+  return { x: x, y: r.y + 28 + (row + turn) * 24, face: dir };
+}
 function workerTick(who, t, dt) {
   var w = W[who], q = D.tasks[who][0];
+  if (who === 'farmer' && t < D.help.awayUntil) q = null;
   w.moving = false; w.working = false;
-  if (who === 'farmer' && t < D.help.awayUntil) { q = null; }   // gone to help the neighbours
-  var target = q ? plotCenter(q.plot) : L.home[who];
-  if (q && who === 'buffalo') target = { x: target.x - 30, y: target.y + 10 };
-  if (q && who === 'farmer') target = { x: target.x + 22, y: target.y + 6 };
-  var dx = target.x - w.x, dy = target.y - w.y, dist = Math.sqrt(dx * dx + dy * dy);
-  var step = WALK * dt / 1000 * (t < D.help.until ? 1.5 : 1);
-  if (dist > 2) {
-    var m = Math.min(dist, step); w.x += dx / dist * m; w.y += dy / dist * m; w.moving = true;
-    if (Math.abs(dx) > 1) w.face = dx > 0 ? 1 : -1;
-    return;
+  var target = L.home[who], length = q ? jobTime(q.kind) : 0;
+  if (q) {
+    target = rowWork(q.kind) ? fieldPosition(q.plot, q.done / length, q.kind) : plotCenter(q.plot);
+    if (!rowWork(q.kind)) { target.x += 22; target.y += 6; }
+  }
+  if (!q || w.job !== q) {
+    w.job = null;
+    var dx = target.x - w.x, dy = target.y - w.y, dist = Math.hypot(dx, dy);
+    if (dist > 2) {
+      var step = Math.min(dist, WALK * dt / 1000 * (t < D.help.until ? 1.5 : 1));
+      w.x += dx / dist * step; w.y += dy / dist * step;
+      w.distance = (w.distance || 0) + step; w.back = dy < -0.15 * dist; w.moving = true;
+      if (Math.abs(dx) > 1) w.face = dx > 0 ? 1 : -1;
+      return;
+    }
   }
   if (!q) return;
-  // still valid? (the plot may have changed, e.g. a duplicate order)
   if (canDoAtWork(q)) { D.tasks[who].shift(); refund(q); return; }
-  w.working = true;
+  w.job = q; w.working = true;
   q.done += dt * workerSpeed(who, t);
-  if (q.done >= jobTime(q.kind)) { D.tasks[who].shift(); finishJob(q, t); }
+  if (rowWork(q.kind)) {
+    var at = fieldPosition(q.plot, q.done / length, q.kind);
+    w.x = at.x; w.y = at.y; w.face = at.face;
+  }
+  if (q.done >= length) { D.tasks[who].shift(); finishJob(q, t); w.job = null; w.working = false; }
 }
 function canDoAtWork(q) {          // returns true when the job no longer makes sense
   var p = D.plots[q.plot];
@@ -517,6 +545,7 @@ function boostGrowth(i, t) {
 var ART_LIST = [
   // characters (full body, transparent background, standing on the bottom edge)
   'farmer_front', 'farmer_back', 'tui_front', 'tui_back', 'tui_happy',
+  'farmer_motion', 'tui_motion', 'rice_clumps', 'rice_ground',
   // paddy field tiles (top-down 3/4 view, fill the whole picture, 3:2)
   'field_dry', 'field_plowed', 'field_seedling', 'field_young', 'field_heading', 'field_ripe', 'field_stubble',
   // buildings
@@ -548,6 +577,119 @@ function sprite(g, name, x, y, h, flip, sx, sy) {
 function tile(g, name, x, y, w, h) {
   var img = IMG[name]; if (!img) return false;
   g.drawImage(img, x, y, w, h); return true;
+}
+
+// ---- src/04-motion.js ----
+// Each atlas row is a twelve-pose loop rendered from the corresponding Blender timeline marker.
+var FARMER_ROWS = ['idle','walk','back','plant','water','fert','weed','harvest'];
+var TUI_ROWS = ['idle','walk','back','plow','happy'];
+function actorPose(name, row, phase, w, size, fallback) {
+  var img = IMG[name], frame = Math.floor((phase % 1) * 12);
+  if (!img || row < 0) { sprite(g, fallback, w.x, w.y, size * 0.82, w.face < 0); return; }
+  var cell = img.naturalWidth / 12;
+  g.save(); g.translate(w.x, w.y); g.scale(w.face, 1);
+  g.drawImage(img, frame * cell, row * cell, cell, cell, -size / 2, -size * 0.91, size, size);
+  g.restore();
+}
+function drawFarmer(t) {
+  var w = W.farmer;
+  if (t < D.help.awayUntil) return;
+  var clip = w.moving ? (w.back ? 'back' : 'walk') : 'idle';
+  var phase = w.moving ? w.distance / 31 : t / 2500;
+  if (w.working && w.job) {
+    clip = w.job.kind;
+    var span = jobTime(clip);
+    phase = rowWork(clip) ? Math.min(1, (w.job.done / span * 4 % 1) / .86) * 7 : w.job.done / (clip === 'water' ? 1650 : 1250);
+    // The hand reaches the crop halfway through each stop.
+    if (clip === 'water' || clip === 'fert') {
+      var f = phase % 1;
+      if (f > .32 && f < .78) {
+        for (var i = 0; i < 5; i++) {
+          var u = (f * 2.6 + i / 5) % 1;
+          var px = w.x + w.face * (13 + u * (clip === 'water' ? 9 : 18));
+          var py = w.y - 21 + 23 * u * u - (clip === 'fert' ? Math.sin(u * Math.PI) * 8 : 0);
+          ell(px, py, 1.2, clip === 'water' ? 2 : 1, clip === 'water' ? '#92d7dc' : '#a78347');
+        }
+      }
+    }
+  }
+  shadow(w.x, w.y, 12);
+  actorPose('farmer_motion', FARMER_ROWS.indexOf(clip), phase, w, 68, clip === 'back' ? 'farmer_back' : 'farmer_front');
+  if (t < D.help.until) label(w.x, w.y - 65, '🤝 ลงแขก x3', '#fff', '#2f7d3a');
+}
+function drawBuffalo(t) {
+  var w = W.buffalo, happy = t < (w.heartUntil || 0) || D.tui.happy > 80;
+  var clip = w.moving ? (w.back ? 'back' : 'walk') : happy ? 'happy' : 'idle';
+  var phase = w.moving ? w.distance / 29 : t / (happy ? 1050 : 2700);
+  shadow(w.x, w.y, 20);
+  if (w.working && w.job) {
+    clip = 'plow'; phase = w.job.done / jobTime('plow') * 24;
+    g.save(); g.translate(w.x, w.y); g.scale(w.face, 1);
+    var lift = Math.sin(phase * Math.PI * 4) * 1.2;
+    g.strokeStyle = '#80623b'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(7, -25); g.quadraticCurveTo(-10, -16, -29, -5 + lift); g.stroke();
+    g.strokeStyle = '#664129'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(-24, -18); g.lineTo(-30, -5 + lift); g.lineTo(-36, 1); g.stroke();
+    g.fillStyle = '#696256'; g.beginPath(); g.moveTo(-31,-5+lift); g.lineTo(-40,0); g.lineTo(-34,2); g.closePath(); g.fill();
+    for (var j = 0; j < 3; j++) {
+      var u = (phase + j / 3) % 1;
+      ell(-35 - 7 * u, 1 - Math.sin(Math.PI * u) * (3 + j), 1.8 - u, 1.2, '#806348');
+    }
+    g.restore();
+  }
+  actorPose('tui_motion', TUI_ROWS.indexOf(clip), phase, w, 65, clip === 'back' ? 'tui_back' : happy ? 'tui_happy' : 'tui_front');
+}
+
+function tillProgress(r, progress) {
+  var img = IMG.field_plowed;
+  if (!img) return;
+  for (var row = 0; row < 4; row++) {
+    var coverage = clamp((progress * 4 - row) / .86, 0, 1);
+    if (!coverage) break;
+    var left = row % 2 ? 1 - coverage : 0;
+    var ih = img.naturalHeight / 4;
+    g.drawImage(img, left * img.naturalWidth, row * ih, coverage * img.naturalWidth, ih,
+      r.x + left * r.w, r.y + row * r.h / 4, coverage * r.w, r.h / 4);
+  }
+}
+function drawPaddy(p, r, t) {
+  var work = W.farmer.job, sow = work && work.plot === p.id && work.kind === 'plant';
+  var cut = work && work.plot === p.id && work.kind === 'harvest';
+  var crop = p.st === 'grow' || p.st === 'ripe';
+  var ground = crop || sow ? (cut ? 'field_stubble' : 'rice_ground') : fieldKey(p);
+  if (!tile(g, ground, r.x, r.y, r.w, r.h)) drawFieldPlaceholder(p, r, t);
+  var plow = W.buffalo.job;
+  if (plow && plow.plot === p.id) tillProgress(r, plow.done / jobTime('plow'));
+  if (!crop && !sow) return;
+  if (!cut && p.water < 50) {
+    g.fillStyle = 'rgba(145,107,61,' + (.32 * (1 - p.water / 50)) + ')'; g.fillRect(r.x,r.y,r.w,r.h);
+  }
+  var img = IMG.rice_clumps;
+  if (!img) return;
+  var stage = p.st === 'ripe' ? 3 : p.p < .25 ? 0 : p.p < .62 ? 1 : 2;
+  var growth = p.st === 'ripe' ? 1 : p.p || 0;
+  var plants = sow || cut ? work.done / jobTime(work.kind) * 4 : 4;
+  for (var row = 0; row < 4; row++) for (var col = 0; col < 7; col++) {
+    var order = row + .86 * ((row % 2 ? 6 - col : col) + .5) / 7;
+    if ((sow && order > plants) || (cut && order < plants)) continue;
+    var n = (row * 17 + col * 13 + p.id * 29);
+    var x = r.x + 12 + col * 24 + Math.sin(n * 4.1) * 2;
+    var y = r.y + 24 + row * 24 + Math.cos(n * 1.71) * 2;
+    var h = (stage === 0 ? 14 + growth * 32 : stage === 1 ? 20 + growth * 19 : 29 + growth * 8) * (1 + .065 * Math.sin(n));
+    var wind = Math.sin(t / 775 - col * .64 + row * .75) * .065 + .033 * Math.sin(t / 1300 + n);
+    var width = h * (stage < 2 ? 1 : 1.1);
+    ell(x + 1, y - 1, width * .23, 1.7, 'rgba(43,66,34,.22)');
+    g.save(); g.translate(x,y); g.transform(1,0,wind,1,0,0);
+    // Mature hills produce side tillers. A shorter, offset fan adds depth to the canopy.
+    if (stage > 0) {
+      var sideHeight = h * (.63 + .07 * Math.cos(n));
+      g.drawImage(img, (n + 1) % 4 * 128, stage * 144, 128, 144,
+        -width * .69, -sideHeight - 2, width * .81, sideHeight);
+    }
+    if (n % 3 === 0) g.scale(-1,1);
+    g.drawImage(img, n % 4 * 128, stage * 144, 128, 144, -width / 2, -h * .95, width, h);
+    g.restore();
+  }
 }
 
 // ---- src/05-render.js ----
@@ -716,11 +858,7 @@ function drawPlot(p, t, selected) {
     return;
   }
   g.save(); rr(r.x, r.y, r.w, r.h, 9); g.clip();
-  if (!tile(g, fieldKey(p), r.x, r.y, r.w, r.h)) drawFieldPlaceholder(p, r, t);
-  // water sheen
-  if ((p.st === 'grow' || p.st === 'plowed') && p.water > 5) {
-    g.fillStyle = 'rgba(90,170,220,' + (0.08 + p.water / 100 * 0.22) + ')'; g.fillRect(r.x, r.y, r.w, r.h);
-  }
+  drawPaddy(p, r, t);
   g.restore();
   // weeds
   for (var w = 0; w < p.weeds; w++) {
@@ -762,88 +900,9 @@ function drawFieldPlaceholder(p, r, t) {
     else for (var s = 0; s < 40; s++) { var sx = r.x + 8 + (s * 37 % (r.w - 16)), sy = r.y + 10 + (s * 53 % (r.h - 20)); g.fillStyle = '#b08a4a'; g.fillRect(sx, sy, 2, 7); }
     return;
   }
-  // growing or ripe: rows of rice tufts
-  g.fillStyle = '#7a6a3a'; g.fillRect(r.x, r.y, r.w, r.h);
-  var stage = p.st === 'ripe' ? 1 : p.p, ripe = p.st === 'ripe';
-  var hgt = 6 + stage * 16, col = ripe ? '#e8b830' : stage > 0.6 ? '#5cae34' : '#78c84a';
-  for (var row = 0; row < 6; row++) for (var k = 0; k < 9; k++) {
-    var x = r.x + 12 + k * 19 + (row % 2) * 6, y = r.y + 22 + row * 17;
-    var sway = Math.sin(t / 700 + k * 0.6 + row) * stage * 2;
-    g.fillStyle = col;
-    for (var b = -1; b <= 1; b++) { g.save(); g.translate(x, y); g.rotate(b * 0.3 + sway * 0.05); rr(-1.5, -hgt, 3, hgt, 1.5); g.fill(); g.restore(); }
-    if (stage > 0.6 || ripe) { ell(x + sway, y - hgt, 3, 4, ripe ? '#f4cf4a' : '#a8d060'); }
-  }
+  g.fillStyle = '#789580'; g.fillRect(r.x, r.y, r.w, r.h);
 }
 
-// Characters: one picture each (front/back); walking and working are code animation (bob, squash, lean).
-function drawFarmer(t) {
-  var w = W.farmer, away = t < D.help.awayUntil;
-  if (away) return;
-  var bob = w.moving ? Math.abs(Math.sin(t / 110)) * 4 : 0, sq = 1, st = 1, lean = 0;
-  if (w.working) { var k = Math.sin(t / 160); sq = 1 + k * 0.06; st = 1 - k * 0.08; lean = 0.15 + k * 0.1; }
-  else if (w.moving) { st = 1 + Math.sin(t / 55) * 0.04; }
-  var back = w.moving && W.farmer.vy < 0;
-  shadow(w.x, w.y, 13);
-  g.save(); g.translate(w.x, w.y - bob); g.rotate(lean * w.face);
-  if (!sprite(g, back ? 'farmer_back' : 'farmer_front', 0, 0, 54, w.face < 0, sq, st)) {
-    g.scale(sq * (w.face < 0 ? -1 : 1), st);
-    g.fillStyle = '#2f3f7a'; rr(-9, -12, 7, 12, 3); g.fill(); rr(2, -12, 7, 12, 3); g.fill();      // legs
-    g.fillStyle = '#34478f'; rr(-12, -32, 24, 22, 8); g.fill();                                       // indigo shirt
-    ell(0, -38, 9, 9, '#e9b98a');                                                                     // head
-    g.fillStyle = '#2a2a2a'; g.fillRect(2, -40, 2.5, 3);
-    g.fillStyle = '#e3c27a'; g.beginPath(); g.moveTo(-17, -42); g.lineTo(0, -56); g.lineTo(17, -42); g.closePath(); g.fill();   // งอบ hat
-    g.strokeStyle = '#b8964a'; g.lineWidth = 1; g.stroke();
-  }
-  // tool in hand while working
-  var q = D.tasks.farmer[0];
-  if (w.working && q) {
-    var tool = { harvest: 'sickle', plant: 'seedlings', water: 'bucket', fert: 'bucket', weed: null }[q.kind];
-    g.save(); g.translate(12 * w.face, -22); g.rotate(Math.sin(t / 160) * 0.6 * w.face);
-    if (!tool || !sprite(g, tool, 0, 8, 18, w.face < 0)) {
-      if (q.kind === 'harvest') { g.strokeStyle = '#9aa'; g.lineWidth = 3; g.beginPath(); g.arc(0, -6, 7, -Math.PI, 0); g.stroke(); }
-      else if (q.kind === 'plant') ell(0, -2, 5, 7, '#78c84a');
-      else if (q.kind === 'weed') ell(0, -2, 5, 5, '#4a8a2a');
-      else { g.fillStyle = q.kind === 'fert' ? '#fff' : '#6aa8d8'; rr(-5, -8, 10, 12, 3); g.fill(); }
-    }
-    g.restore();
-  }
-  g.restore();
-  if (t < D.help.until) label(w.x, w.y - 66, '🤝 ลงแขก x3', '#fff', '#2f7d3a');
-}
-function drawBuffalo(t) {
-  var w = W.buffalo, happy = D.tui.happy > 80 || t < (W.buffalo.heartUntil || 0);
-  var bob = w.moving ? Math.abs(Math.sin(t / 150)) * 3 : 0, sq = 1, st = 1;
-  if (w.working) { var k = Math.sin(t / 220); sq = 1 + k * 0.05; st = 1 - k * 0.05; }
-  else if (!w.moving) { st = 1 + Math.sin(t / 600) * 0.025; }            // breathing
-  var back = w.moving && W.buffalo.vy < 0;
-  // the plough behind the buffalo
-  if (w.working && D.tasks.buffalo[0]) {
-    var px = w.x - 34 * w.face;
-    if (!sprite(g, 'plow', px, w.y, 26, w.face < 0)) { g.strokeStyle = '#6a4a2a'; g.lineWidth = 3; g.beginPath(); g.moveTo(w.x - 14 * w.face, w.y - 16); g.lineTo(px, w.y - 4); g.lineTo(px - 6 * w.face, w.y + 2); g.stroke(); }
-    if (Math.random() < 0.3) FX.push({ x: px, y: w.y, dirt: true, t: 0, vx: rnd(-10, 10) });
-  }
-  shadow(w.x, w.y, 26);
-  g.save(); g.translate(w.x, w.y - bob);
-  var key = back ? 'tui_back' : happy ? 'tui_happy' : 'tui_front';
-  if (!sprite(g, key, 0, 0, 52, w.face < 0, sq, st) && !(key === 'tui_happy' && sprite(g, 'tui_front', 0, 0, 52, w.face < 0, sq, st))) {
-    g.scale(sq * (w.face < 0 ? -1 : 1), st);
-    g.fillStyle = '#4a4f57';
-    [-16, -6, 8, 18].forEach(function (x, i) { rr(x - 3.5, -14 + (w.moving ? Math.sin(t / 110 + i * 1.6) * 2 : 0), 7, 14, 3); g.fill(); });   // legs
-    ell(0, -24, 26, 15, '#5a606a');                     // body
-    ell(-4, -20, 18, 8, '#666c76');
-    ell(25, -30, 13, 12, '#5a606a');                    // head
-    ell(31, -25, 7, 5.5, '#c9a0a4');                    // nose
-    g.fillStyle = '#222'; g.fillRect(28, -27, 1.8, 1.8); g.fillRect(32, -27, 1.8, 1.8);
-    g.fillStyle = '#fff'; ell(23, -34, 3.6, 3.6, '#fff'); ell(23.6, -34, 2, 2.4, '#1a1a1a');
-    if (happy) { g.strokeStyle = '#1a1a1a'; g.lineWidth = 1.5; g.beginPath(); g.arc(23, -33, 3, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
-    g.strokeStyle = '#d8d0c0'; g.lineWidth = 4; g.lineCap = 'round';   // big curved horns
-    g.beginPath(); g.moveTo(20, -40); g.quadraticCurveTo(8, -54, 22, -56); g.stroke();
-    g.beginPath(); g.moveTo(29, -41); g.quadraticCurveTo(40, -55, 30, -58); g.stroke();
-    g.lineCap = 'butt';
-    g.strokeStyle = '#4a4f57'; g.lineWidth = 2; g.beginPath(); g.moveTo(-26, -26); g.quadraticCurveTo(-34, -18 + Math.sin(t / 300) * 4, -30, -10); g.stroke();   // tail
-  }
-  g.restore();
-}
 function drawCat(t) {
   if (!D.up.cat) return;
   var x = L.barn.x - 40, y = L.barn.y + 50;
@@ -872,10 +931,7 @@ function drawFX(dt) {
   }
 }
 
-var lastPos = {};
 function render(t, dt, selected) {
-  // walking direction (for front/back pictures)
-  ['farmer', 'buffalo'].forEach(function (k) { var w = W[k], lp = lastPos[k] || w; w.vy = w.y - lp.y; lastPos[k] = { y: w.y }; });
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#9fd86f'; g.fillRect(0, 0, cv.width, cv.height);
   g.setTransform(VIEW.s, 0, 0, VIEW.s, VIEW.ox, VIEW.oy);

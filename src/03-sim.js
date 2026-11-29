@@ -103,26 +103,54 @@ function harvestPlot(p, t) {
   onToast('เกี่ยวได้ข้าวเปลือก ' + fmt(kg) + ' กก. เข้ายุ้งฉาง (ความชื้น ' + moist + '%)', 'green');
 }
 
+// Four passes follow the same planting order as the clumps drawn in the field.
+function rowWork(kind) { return kind === 'plow' || kind === 'plant' || kind === 'harvest'; }
+function fieldPosition(plot, progress, kind) {
+  var r = L.plot(plot), pass = Math.min(progress, 0.999999) * 4;
+  var row = Math.floor(pass), part = pass - row, dir = row % 2 ? -1 : 1;
+  var along = Math.min(1, part / 0.86);
+  var turn = row < 3 ? Math.max(0, (part - 0.86) / 0.14) : 0;
+  var x;
+  if (kind === 'plow') {
+    x = r.x + 20 + (r.w - 40) * (dir > 0 ? along : 1 - along);
+  } else {
+    // Strike each of seven hills before stepping to the next one.
+    var cycle = along * 7, hill = Math.min(6, Math.floor(cycle));
+    var step = clamp((cycle - hill - .6) / .4, 0, 1);
+    var pos = Math.min(6, hill + step * step * (3 - 2 * step));
+    x = r.x + 12 + 24 * (dir > 0 ? pos : 6 - pos) - dir * 9 * (1 - 2 * turn);
+  }
+  return { x: x, y: r.y + 28 + (row + turn) * 24, face: dir };
+}
 function workerTick(who, t, dt) {
   var w = W[who], q = D.tasks[who][0];
+  if (who === 'farmer' && t < D.help.awayUntil) q = null;
   w.moving = false; w.working = false;
-  if (who === 'farmer' && t < D.help.awayUntil) { q = null; }   // gone to help the neighbours
-  var target = q ? plotCenter(q.plot) : L.home[who];
-  if (q && who === 'buffalo') target = { x: target.x - 30, y: target.y + 10 };
-  if (q && who === 'farmer') target = { x: target.x + 22, y: target.y + 6 };
-  var dx = target.x - w.x, dy = target.y - w.y, dist = Math.sqrt(dx * dx + dy * dy);
-  var step = WALK * dt / 1000 * (t < D.help.until ? 1.5 : 1);
-  if (dist > 2) {
-    var m = Math.min(dist, step); w.x += dx / dist * m; w.y += dy / dist * m; w.moving = true;
-    if (Math.abs(dx) > 1) w.face = dx > 0 ? 1 : -1;
-    return;
+  var target = L.home[who], length = q ? jobTime(q.kind) : 0;
+  if (q) {
+    target = rowWork(q.kind) ? fieldPosition(q.plot, q.done / length, q.kind) : plotCenter(q.plot);
+    if (!rowWork(q.kind)) { target.x += 22; target.y += 6; }
+  }
+  if (!q || w.job !== q) {
+    w.job = null;
+    var dx = target.x - w.x, dy = target.y - w.y, dist = Math.hypot(dx, dy);
+    if (dist > 2) {
+      var step = Math.min(dist, WALK * dt / 1000 * (t < D.help.until ? 1.5 : 1));
+      w.x += dx / dist * step; w.y += dy / dist * step;
+      w.distance = (w.distance || 0) + step; w.back = dy < -0.15 * dist; w.moving = true;
+      if (Math.abs(dx) > 1) w.face = dx > 0 ? 1 : -1;
+      return;
+    }
   }
   if (!q) return;
-  // still valid? (the plot may have changed, e.g. a duplicate order)
   if (canDoAtWork(q)) { D.tasks[who].shift(); refund(q); return; }
-  w.working = true;
+  w.job = q; w.working = true;
   q.done += dt * workerSpeed(who, t);
-  if (q.done >= jobTime(q.kind)) { D.tasks[who].shift(); finishJob(q, t); }
+  if (rowWork(q.kind)) {
+    var at = fieldPosition(q.plot, q.done / length, q.kind);
+    w.x = at.x; w.y = at.y; w.face = at.face;
+  }
+  if (q.done >= length) { D.tasks[who].shift(); finishJob(q, t); w.job = null; w.working = false; }
 }
 function canDoAtWork(q) {          // returns true when the job no longer makes sense
   var p = D.plots[q.plot];
