@@ -113,7 +113,7 @@ function drawWallow(t) {
   });
 }
 function wallowFront(t) {
-  var w = L.wallow, B = W.buffalo;
+  var w = L.wallow, B = buffaloPosition();
   // wet mud line hugging the buffalo's body, and slow ripples
   ell(B.x - 2, B.y - 3, 25, 4.5, '#6f4d2c');
   ell(B.x - 2, B.y - 4.5, 22, 1.6, 'rgba(255,240,210,.25)');
@@ -178,7 +178,7 @@ function drawEgret(e, t, still) {
 
 // ---- sleeping buffalo at night ----
 function drawSleep(t) {
-  var B = W.buffalo;
+  var B = buffaloPosition();
   if (nightAmount(t) < .6 || B.moving || B.working) return;
   var hx = B.x + 16 * B.face, hy = B.y - (B.wallowing ? 34 : 50);
   for (var i = 0; i < 3; i++) {

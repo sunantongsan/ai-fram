@@ -21,9 +21,23 @@ var SEASON_NAME = ['ต้นฝน', 'ต้นฝน', 'ข้าวขาด�
 // Field plots: 2 columns x 3 rows. The first 3 rai are owned at the start.
 var PLOT_BUY = [0, 0, 0, { cost: 4000, lvl: 2 }, { cost: 7000, lvl: 3 }, { cost: 12000, lvl: 4 }];
 
+var LAND_EXPANSION = {
+  2: { lvl: 4, price: 6000 },
+  3: { lvl: 6, price: 12000 }
+};
+function plotRai(p) { return p.rai || 1; }
+var MACHINES = {
+  tiller: { name: 'ควายเหล็ก (รถไถเดินตาม)', lvl: 6, price: 25000, speed: 2, desc: 'ไถเร็ว 2 เท่าของเวลาไถมาตรฐาน' },
+  tractor: { name: 'รถไถใหญ่', lvl: 10, price: 65000, speed: 3, desc: 'ไถเร็ว 3 เท่าของเวลาไถมาตรฐาน' },
+  thresher: { name: 'เครื่องนวดข้าว', icon: '🌾', lvl: 7, price: 35000, desc: 'แยกเมล็ดข้าวจากรวงหลังเกี่ยว' },
+  planter: { name: 'หุ่นดำนา', icon: '🤖', lvl: 10, price: 80000, desc: 'ลงกล้าข้าวเป็นแถว' },
+  drone: { name: 'โดรนเกษตร', icon: '🛸', lvl: 12, price: 95000, desc: 'พ่นบำรุงข้าวจากอากาศ' },
+  dryer: { name: 'เครื่องอบข้าว', icon: '♨️', lvl: 12, price: 100000, desc: 'ลดความชื้นของข้าวหลังเกี่ยว' },
+  harvester: { name: 'รถเกี่ยวข้าว', icon: '🌾', lvl: 12, price: 120000, desc: 'เก็บเกี่ยวข้าวแปลงใหญ่' }
+};
 // Items. price = normal shop price; coop members pay 20% less at the co-op.
 var ITEMS = {
-  seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 แปลง' },
+  seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 ไร่' },
   fert:  { name: 'ปุ๋ยเคมี', icon: '🧪', price: 250, desc: 'ผลผลิต +25% ต่อรอบ' },
 };
 // The launch promotion stays open until a content patch switches this flag off.
@@ -47,8 +61,8 @@ var FACILITIES = {
 var FARM_PHASES = [
   { lvl: 1, name: 'นาสามไร่', live: true, detail: 'ไถ ดำนา เกี่ยว ตาก และขายข้าวล็อตแรก' },
   { lvl: 3, name: 'ตั้งหลัก', live: true, detail: 'เลี้ยงหุ่นช่วยงาน ต่อเติมบ้าน ปรับคันนา เสริมยุ้ง และขยายลานตาก' },
-  { lvl: 6, name: 'เครื่องทุ่นแรง', detail: 'โรงเก็บเครื่องมือ ควายเหล็ก และเครื่องนวดข้าว' },
-  { lvl: 10, name: 'ลุงมีเป็นผู้จัดการ', detail: 'โต๊ะสั่งงาน รถไถ และหุ่นดำนาเฉพาะทาง' },
+  { lvl: 6, name: 'เครื่องทุ่นแรง', live: true, detail: 'ใช้ควายเหล็กไถนาและขยายแปลงเดิมได้ถึง 3 ไร่ • เครื่องนวดข้าวอยู่ในแผน' },
+  { lvl: 10, name: 'ลุงมีเป็นผู้จัดการ', live: true, detail: 'ใช้รถไถใหญ่แทนเจ้าทุย • โต๊ะสั่งงานและหุ่นดำนาเฉพาะทางอยู่ในแผน' },
   { lvl: 12, name: 'รับงานสหกรณ์', detail: 'กระดานสัญญาส่งข้าว รถเกี่ยว โดรน และเครื่องอบ' },
   { lvl: 16, name: 'ฟาร์มอัตโนมัติ', detail: 'แผนงานรายแปลง เซ็นเซอร์น้ำ และคิวเครื่องจักร' }
 ];
@@ -73,7 +87,7 @@ function freshSave() {
   var t = now();
   return {
     v: 1, start: t, last: t, money: 1500, gems: 100, starterGemsGranted: true, clockFrom: 0, clockUntil: 0, xp: 0, lvl: 1,
-    inv: { seed: 3, fert: 0, dung: 1 }, up: {},
+    plower: 'buffalo', inv: { seed: 3, fert: 0, dung: 1 }, up: {},
     plots: [0, 1, 2, 3, 4, 5].map(newPlot),
     barn: { kg: 0, moist: 0 }, yard: { kg: 0, moist: 0, dryT: 0 },
     tasks: { farmer: [], buffalo: [], robot: [], robot2: [] }, fieldHand: 'farmer',

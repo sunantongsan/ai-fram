@@ -9,7 +9,7 @@ var ART_LIST = [
   // buildings
   'house', 'barn', 'yard_empty', 'yard_rice', 'house_2', 'barn_2', 'yard_empty_2', 'yard_rice_2', 'mill', 'coop',
   // props
-  'weed', 'bird', 'scarecrow', 'cat', 'cart', 'palm', 'plow', 'sickle', 'seedlings', 'bucket',
+  'tiller', 'tractor', 'weed', 'bird', 'scarecrow', 'cat', 'cart', 'palm', 'plow', 'sickle', 'seedlings', 'bucket',
   // ground
   'grass',
 ];

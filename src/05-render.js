@@ -168,7 +168,7 @@ function drawPlot(p, t, selected) {
   g.fillStyle = '#7fbf52'; rr(r.x - 4, r.y - 4, r.w + 8, 5, 3); g.fill();
   if (!p.owned) {
     g.fillStyle = '#b5d98a'; rr(r.x, r.y, r.w, r.h, 9); g.fill();
-    g.fillStyle = 'rgba(0,0,0,.05)'; for (var i = 0; i < 6; i++) { ell(r.x + 20 + i * 28, r.y + 30 + (i % 2) * 40, 10, 5, 'rgba(60,120,30,.25)'); }
+    g.fillStyle = 'rgba(0,0,0,.05)'; for (var i = 0; i < 6; i++) { ell(r.x + r.w * (.12 + i * .15), r.y + 30 + (i % 2) * 40, 10, 5, 'rgba(60,120,30,.25)'); }
     var b = PLOT_BUY[p.id];
     label(r.x + r.w / 2, r.y + r.h / 2 - 6, '🪧 ขายที่นา 1 ไร่', '#5a3a0a', '#fff1c4');
     label(r.x + r.w / 2, r.y + r.h / 2 + 18, baht(b.cost), '#fff', '#e08a1e');
@@ -186,7 +186,7 @@ function drawPlot(p, t, selected) {
   }
   // weeds
   for (var w = 0; w < p.weeds; w++) {
-    var wx = r.x + 30 + w * 50, wy = r.y + r.h - 22;
+    var wx = r.x + r.w * (.18 + w * .28), wy = r.y + r.h - 22;
     if (!sprite(g, 'weed', wx, wy + 10, 26)) { g.fillStyle = '#4a8a2a'; for (var k = -2; k <= 2; k++) { g.save(); g.translate(wx, wy + 8); g.rotate(k * 0.35); rr(-2, -18, 4, 18, 2); g.fill(); g.restore(); } }
   }
   // birds on ripe rice
@@ -200,7 +200,7 @@ function drawPlot(p, t, selected) {
   }
   // status chip
   var chip = plotChip(p, t);
-  if (chip) label(r.x + r.w / 2, r.y + 14, chip[0], '#fff', chip[1]);
+  if (chip) label(r.x + r.w / 2, r.y + 14, chip[0] + (plotRai(p) > 1 ? ' · ' + plotRai(p) + ' ไร่' : ''), '#fff', chip[1]);
   if (selected) { g.strokeStyle = '#fff'; g.lineWidth = 4; g.setLineDash([10, 6]); rr(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 11); g.stroke(); g.setLineDash([]); }
 }
 function plotChip(p, t) {
@@ -267,9 +267,12 @@ function render(t, dt, selected) {
   drawWallow(t);
   drawEgrets(t, dt);
   // draw characters back-to-front
+  if (activeMachine()) drawBuffalo(t);
   drawOrder.sort(function (a, b) { return W[a].y - W[b].y; });
   drawOrder.forEach(function (who) {
-    if (who === 'buffalo') drawBuffalo(t); else drawFieldHand(t, who);
+    if (who !== 'buffalo') drawFieldHand(t, who);
+    else if (activeMachine()) drawMachine(t);
+    else drawBuffalo(t);
   });
   drawSleep(t);
   drawFX(dt);

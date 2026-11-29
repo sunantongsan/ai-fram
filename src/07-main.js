@@ -10,9 +10,11 @@ function hitTest(x, y) {
     var half = who === 'buffalo' ? 34 : isRobot(who) ? 21 : 16;
     if (Math.abs(x - w.x) < half && y > w.y - 58 && y < w.y + 6) {
       if (isRobot(who)) return { k: 'robot', i: who };
-      return { k: who === 'buffalo' ? 'tui' : who };
+      return { k: who === 'buffalo' ? (activeMachine() ? 'shop' : 'tui') : who };
     }
   }
+  var pet = buffaloPosition();
+  if (activeMachine() && Math.abs(x - pet.x) < 30 && y > pet.y - 48 && y < pet.y + 6) return { k: 'tui' };
   for (var i = 0; i < D.plots.length; i++) {
     if (!plotVisible(D.plots[i])) continue;
     var r = L.plot(i);
@@ -30,7 +32,8 @@ function onTap(px, py) {
   if (!h) { closeSheet(); return; }
   if (h.k === 'tui') {
     petBuffalo(); W.buffalo.heartUntil = now() + 1500;
-    floatText(W.buffalo.x, W.buffalo.y - 60, '❤️ มอออ~', '#ff7a9a');
+    var pet = buffaloPosition();
+    floatText(pet.x, pet.y - 60, '❤️ มอออ~', '#ff7a9a');
     try { if (window.FarmHaptics) window.FarmHaptics.tap('light'); } catch (e) {}
     if (sheetView !== 'tui') openSheet('tui');
     return;

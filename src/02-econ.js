@@ -104,6 +104,36 @@ function buyItem(key, atCoop) {
   if (!spend(itemPrice(key, atCoop))) return false;
   D.inv[key] = (D.inv[key] || 0) + 1; return true;
 }
+function activeMachine() {
+  var m = MACHINES[D.plower];
+  return m && m.speed && D.up[D.plower] ? m : null;
+}
+function workerName(who) {
+  return who === 'buffalo' && activeMachine() ? activeMachine().name : WORKER_NAME[who];
+}
+function choosePlower(key) {
+  if (D.tasks.buffalo.length) return false;
+  if (key !== 'buffalo' && !(MACHINES[key] && MACHINES[key].speed && D.up[key])) return false;
+  D.plower = key;
+  return true;
+}
+function buyMachine(key) {
+  var m = MACHINES[key];
+  if (!m || !m.speed || D.up[key] || D.lvl < m.lvl || !spend(m.price)) return false;
+  D.up[key] = 1;
+  choosePlower(key);
+  return true;
+}
+function canResize(p) {
+  return p && p.owned && (p.st === 'dry' || p.st === 'stubble') &&
+    !Object.keys(D.tasks).some(function (who) { return D.tasks[who].some(function (q) { return q.plot === p.id; }); });
+}
+function expandPlot(i, target) {
+  var p = D.plots[i], offer = LAND_EXPANSION[target];
+  if (!offer || !canResize(p) || plotRai(p) + 1 !== target || D.lvl < offer.lvl || !spend(offer.price)) return false;
+  p.rai = target;
+  return true;
+}
 function robotSlots() { return D.up.house ? 2 : 1; }
 function yardCapacity() { return D.up.yard ? 2250 : YARD_CAP; }
 function barnLossRate() { return (D.up.cat ? 0.002 : 0.01) * (D.up.barn ? 0.5 : 1); }

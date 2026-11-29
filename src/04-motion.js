@@ -16,7 +16,7 @@ function drawFieldHand(t, who) {
   var phase = w.moving ? w.distance / 31 : t / 2500;
   if (w.working && w.job) {
     clip = w.job.kind;
-    var span = jobTime(clip);
+    var span = jobTime(clip, w.job.plot);
     phase = rowWork(clip) ? Math.min(1, (w.job.done / span * 4 % 1) / .86) * 7 : w.job.done / (clip === 'water' ? 1650 : 1250);
     // The hand reaches the crop halfway through each stop.
     if (clip === 'water' || clip === 'fert') {
@@ -36,13 +36,28 @@ function drawFieldHand(t, who) {
     robot ? 64 : 68, robot ? 'robot_front' : clip === 'back' ? 'farmer_back' : 'farmer_front');
   if (t < D.help.until) label(w.x, w.y - 65, '🤝 ลงแขก x3', '#fff', '#2f7d3a');
 }
+function buffaloPosition() {
+  return activeMachine() ? { x: L.wallow.x + 4, y: L.wallow.y + 2, face: 1, wallowing: true } : W.buffalo;
+}
+function drawMachine(t) {
+  var w = W.buffalo;
+  var bounce = w.moving || w.working ? Math.sin(t / 55) * .65 : 0;
+  shadow(w.x, w.y, 22);
+  sprite(g, D.plower, w.x, w.y + bounce, D.plower === 'tractor' ? 48 : 33, w.face < 0);
+  if (w.working) {
+    for (var i = 0; i < 3; i++) {
+      var phase = (t / 420 + i / 3) % 1;
+      ell(w.x - w.face * (27 + phase * 11), w.y - Math.sin(phase * Math.PI) * 4, 2 - phase, 1.2, '#795936');
+    }
+  }
+}
 function drawBuffalo(t) {
-  var w = W.buffalo, happy = t < (w.heartUntil || 0) || D.tui.happy > 80;
+  var w = buffaloPosition(), happy = t < (w.heartUntil || 0) || D.tui.happy > 80;
   var clip = w.moving ? (w.back ? 'back' : 'walk') : happy ? 'happy' : 'idle';
   var phase = w.moving ? w.distance / 29 : t / (happy ? 1050 : 2700);
   shadow(w.x, w.y, 20);
   if (w.working && w.job) {
-    clip = 'plow'; phase = w.job.done / jobTime('plow') * 24;
+    clip = 'plow'; phase = w.job.done / jobTime('plow', w.job.plot) * 24;
     g.save(); g.translate(w.x, w.y); g.scale(w.face, 1);
     var lift = Math.sin(phase * Math.PI * 4) * 1.2;
     g.strokeStyle = '#80623b'; g.lineWidth = 1.5;
@@ -90,7 +105,7 @@ function drawPaddy(p, r, t) {
   var ground = crop || sow ? (cut ? 'field_stubble' : 'rice_ground') : fieldKey(p);
   if (!tile(g, ground, r.x, r.y, r.w, r.h)) drawFieldPlaceholder(p, r, t);
   var plow = W.buffalo.job;
-  if (plow && plow.plot === p.id) tillProgress(r, plow.done / jobTime('plow'));
+  if (plow && plow.plot === p.id) tillProgress(r, plow.done / jobTime('plow', p.id));
   if (!crop && !sow) return;
   if (!cut && p.water < 50) {
     g.fillStyle = 'rgba(145,107,61,' + (.32 * (1 - p.water / 50)) + ')'; g.fillRect(r.x,r.y,r.w,r.h);
@@ -99,14 +114,14 @@ function drawPaddy(p, r, t) {
   if (!img) return;
   var stage = p.st === 'ripe' ? 3 : p.p < .25 ? 0 : p.p < .62 ? 1 : 2;
   var growth = p.st === 'ripe' ? 1 : p.p || 0;
-  var plants = sow || cut ? work.done / jobTime(work.kind) * 4 : 4;
+  var plants = sow || cut ? work.done / jobTime(work.kind, p.id) * 4 : 4;
   for (var row = 0; row < 4; row++) for (var col = 0; col < 7; col++) {
     var order = row + .86 * ((row % 2 ? 6 - col : col) + .5) / 7;
     if ((sow && order > plants) || (cut && order < plants)) continue;
     var n = (row * 17 + col * 13 + p.id * 29);
-    var x = r.x + 12 + col * 24 + Math.sin(n * 4.1) * 2;
-    var y = r.y + 24 + row * 24 + Math.cos(n * 1.71) * 2;
-    var h = (stage === 0 ? 14 + growth * 32 : stage === 1 ? 20 + growth * 19 : 29 + growth * 8) * (1 + .065 * Math.sin(n));
+    var x = r.x + (12 + col * 24 + Math.sin(n * 4.1) * 2) * r.w / 174;
+    var y = r.y + (24 + row * 24 + Math.cos(n * 1.71) * 2) * r.h / 110;
+    var h = (stage === 0 ? 14 + growth * 32 : stage === 1 ? 20 + growth * 19 : 29 + growth * 8) * (1 + .065 * Math.sin(n)) * r.h / 110;
     var wind = Math.sin(t / 775 - col * .64 + row * .75) * .065 + .033 * Math.sin(t / 1300 + n) + gustAt(x, y, t) * .2;
     var width = h * (stage < 2 ? 1 : 1.1);
     ell(x + 1, y - 1, width * .23, 1.7, 'rgba(43,66,34,.22)');

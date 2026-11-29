@@ -26,11 +26,11 @@ function farmLesson() {
   i = p.id;
   if (p.st === 'grow') return step(3, p.water > 85 ? 'น้ำเต็มแล้ว รอให้รวงข้าวสุกสีทอง' :
     queuedOn(i, 'water') ? 'ลุงมีกำลังดูแลน้ำ รอให้ข้าวโต' : 'ไขน้ำเข้านาให้ต้นข้าว แล้วรอจนรวงเป็นสีทอง', 'plot', i, p.water > 85 || queuedOn(i, 'water') ? null : 'water');
-  if (p.st === 'plowed' && !D.inv.seed && !queuedOn(i, 'plant')) return step(2, 'กล้าหมดแล้ว ซื้อกล้าข้าวหนึ่งชุดที่บ้านลุงมี', 'shop', null, 'buy');
+  if (p.st === 'plowed' && D.inv.seed < plotRai(p) && !queuedOn(i, 'plant')) return step(2, 'ซื้อกล้าข้าวเพิ่มที่บ้านลุงมี แปลงนี้ใช้ ' + plotRai(p) + ' ชุด', 'shop', null, 'buy');
   var kind = p.st === 'ripe' ? 'harvest' : p.st === 'plowed' ? 'plant' : 'plow';
   var number = kind === 'harvest' ? 4 : kind === 'plant' ? 2 : 1;
   if (queuedOn(i, kind)) return step(number, 'สั่ง' + JOB[kind].name + 'แล้ว รอคนงานทำแปลงที่ ' + (i + 1) + ' ให้เสร็จ', 'plot', i);
-  var instruction = kind === 'harvest' ? 'ข้าวสุกแล้ว ให้ลุงมีเกี่ยวข้าว' : kind === 'plant' ? 'ให้ลุงมีดำนา ใช้กล้าข้าวหนึ่งชุด' : 'ให้เจ้าทุยไถดิน เตรียมนาสำหรับลงกล้า';
+  var instruction = kind === 'harvest' ? 'ข้าวสุกแล้ว ให้ลุงมีเกี่ยวข้าว' : kind === 'plant' ? 'ให้ลุงมีดำนา ใช้กล้าข้าว ' + plotRai(p) + ' ชุด' : 'ให้' + workerName('buffalo') + 'ไถดิน เตรียมนาสำหรับลงกล้า';
   return step(number, instruction, 'plot', i, kind);
 }
 function openLessonTarget() {
@@ -67,6 +67,18 @@ function unlocksFor(from, through, gift) {
       var view = key === 'field' ? 'plot' : key === 'house' ? 'shop' : 'barn';
       var arg = key === 'field' ? 0 : null;
       if (!links.some(function (l) { return l.view === view && l.arg === arg; })) addLink(view, arg, location);
+    });
+    Object.keys(MACHINES).forEach(function (key) {
+      var m = MACHINES[key];
+      if (!m.speed || m.lvl !== level) return;
+      items.push('🚜 ' + m.name + ' • ' + baht(m.price) + ' • ' + m.desc);
+      if (!links.some(function (l) { return l.view === 'shop'; })) addLink('shop', null, 'ดูรถไถในร้าน');
+    });
+    Object.keys(LAND_EXPANSION).forEach(function (size) {
+      var e = LAND_EXPANSION[size];
+      if (e.lvl !== level) return;
+      items.push('🌾 ขยายแปลงเดิมเป็น ' + size + ' ไร่ • ' + baht(e.price) + ' ต่อแปลง');
+      if (!links.some(function (l) { return l.view === 'plot' && l.arg === 0; })) addLink('plot', 0, 'ดูการขยายแปลง');
     });
     PLOT_BUY.forEach(function (offer, index) {
       if (offer && offer.lvl === level) {
