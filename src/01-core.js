@@ -39,6 +39,17 @@ var MACHINES = {
 var FIELD_MACHINES = Object.keys(MACHINES).filter(function (key) { return MACHINES[key].jobs; });
 var DRYER_CAPACITY = 1350;
 var THRESH_RECOVERY = 1.10;
+// Thai reference prices match Nova's current six catalogue tiers. Tui grants five
+// gems per Nova unit so the first pack contains 5,000. These are preview values.
+var GEM_PACKS = {
+  tui_gems_5000:   { name: 'ถุงเพชรเล็ก', gems: 5000, priceThb: 30 },
+  tui_gems_10500:  { name: 'ถุงเพชรใหญ่', gems: 10500, priceThb: 59 },
+  tui_gems_18000:  { name: 'กล่องเพชรเล็ก', gems: 18000, priceThb: 99 },
+  tui_gems_38000:  { name: 'กล่องเพชรใหญ่', gems: 38000, priceThb: 199 },
+  tui_gems_80000:  { name: 'หีบเพชรเล็ก', gems: 80000, priceThb: 399 },
+  tui_gems_170000: { name: 'หีบเพชรใหญ่', gems: 170000, priceThb: 799 }
+};
+var GEM_EXCHANGE = { gems: 5000, money: 30000 };
 // Items. price = normal shop price; coop members pay 20% less at the co-op.
 var ITEMS = {
   seed:  { name: 'กล้าข้าว (1 ไร่)', icon: '🌱', price: 300, desc: 'ใช้ดำนา 1 ไร่' },

@@ -104,6 +104,13 @@ function buyItem(key, atCoop) {
   if (!spend(itemPrice(key, atCoop))) return false;
   D.inv[key] = (D.inv[key] || 0) + 1; return true;
 }
+function exchangeGemLot() {
+  if (!Number.isSafeInteger(D.gems) || D.gems < GEM_EXCHANGE.gems) return false;
+  D.gems -= GEM_EXCHANGE.gems;
+  D.money += GEM_EXCHANGE.money;
+  return true;
+}
+
 function activeMachine() {
   var m = MACHINES[D.plower];
   return m && m.plow && D.up[D.plower] ? m : null;
