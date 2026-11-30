@@ -883,7 +883,7 @@ function currentWait(id) { return farmWaits(now()).find(function (w) { return w.
 var ART_LIST = [
   // characters (full body, transparent background, standing on the bottom edge)
   'farmer_front', 'farmer_back', 'tui_front', 'tui_back', 'tui_happy',
-  'farmer_motion', 'tui_motion', 'robot_motion', 'robot_front', 'rice_clumps', 'rice_ground',
+  'farmer_motion', 'tui_motion', 'tui_tiller', 'robot_motion', 'robot_front', 'rice_clumps', 'rice_ground',
   // paddy field tiles (top-down 3/4 view, fill the whole picture, 3:2)
   'field_dry', 'field_plowed', 'field_seedling', 'field_young', 'field_heading', 'field_ripe', 'field_stubble',
   // buildings
@@ -957,7 +957,7 @@ function drawFieldHand(t, who) {
   if (t < D.help.until) label(w.x, w.y - 65, '🤝 ลงแขก x3', '#fff', '#2f7d3a');
 }
 function buffaloPosition() {
-  return activeMachine() ? { x: L.wallow.x + 4, y: L.wallow.y + 2, face: 1, wallowing: true } : W.buffalo;
+  return activeMachine() && D.plower !== 'tiller' ? { x: L.wallow.x + 4, y: L.wallow.y + 2, face: 1, wallowing: true } : W.buffalo;
 }
 var STATION_SITE = { thresher: { x: 366, y: 193 }, dryer: { x: 228, y: 195 } };
 function drawGrainStations(t) {
@@ -985,11 +985,25 @@ function drawFieldMachine(key, t) {
     }
   }
 }
+// Tui walks upright behind the walk-behind tractor (ควายเหล็ก), hooves on the handles.
+// tui_tiller.webp: a 12-frame two-legged walk rendered from Chao-Tui.blend; the feet sit at
+// (37.4%, 82.5%) of each cell and the hooves at (61.3%, 55.8%).
+var TILLER_H = 30, TUI_UPRIGHT = 78;
+function drawTuiAtTiller(c, x, y, face, phase, k) {
+  var img = IMG.tui_tiller; if (!img) return false;
+  var size = TUI_UPRIGHT * k, cell = img.naturalHeight, frame = Math.floor(((phase % 1) + 1) % 1 * 12);
+  var gx = x - face * 42.9 * k, gy = y - 2.6 * k;
+  c.fillStyle = 'rgba(40,60,20,.25)'; c.beginPath(); c.ellipse(gx, gy, 12 * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
+  c.save(); c.translate(gx, gy); c.scale(face, 1);
+  c.drawImage(img, frame * cell, 0, cell, cell, -.374 * size, -.825 * size, size, size);
+  c.restore(); return true;
+}
 function drawMachine(t) {
-  var w = W.buffalo;
+  var w = W.buffalo, tiller = D.plower === 'tiller';
   var bounce = w.moving || w.working ? Math.sin(t / 55) * .65 : 0;
   shadow(w.x, w.y, 22);
-  sprite(g, D.plower, w.x, w.y + bounce, D.plower === 'tractor' ? 48 : 33, w.face < 0);
+  if (tiller) drawTuiAtTiller(g, w.x, w.y, w.face < 0 ? -1 : 1, w.moving ? (w.distance || 0) / 26 : w.working ? t / 650 : 0, 1);
+  sprite(g, D.plower, w.x, w.y + bounce, tiller ? TILLER_H : 48, w.face < 0);
   if (w.working) {
     for (var i = 0; i < 3; i++) {
       var phase = (t / 420 + i / 3) % 1;
@@ -1358,7 +1372,7 @@ function render(t, dt, selected) {
   drawWallow(t);
   drawEgrets(t, dt);
   // draw characters back-to-front
-  if (activeMachine()) drawBuffalo(t);
+  if (activeMachine() && D.plower !== 'tiller') drawBuffalo(t);    // the tractor lets Tui rest in the mud
   drawOrder.sort(function (a, b) { return W[a].y - W[b].y; });
   drawOrder.forEach(function (who) {
     if (MACHINES[who]) drawFieldMachine(who, t);
@@ -2379,7 +2393,7 @@ function demoText(c, text, x, y, size, color) {
 // Each clip: before → worker sweeps across → after; the last 18% of the loop holds the result.
 var DEMOS = {
   plow:      { before: 'field_dry', after: 'field_plowed', actor: { atlas: 'tui_motion', row: 3, size: 74 }, dirt: true },
-  tiller:    { before: 'field_stubble', after: 'field_plowed', actor: { sprite: 'tiller', h: 44 }, dirt: true },
+  tiller:    { before: 'field_stubble', after: 'field_plowed', actor: { sprite: 'tiller', h: 34, tui: true }, dirt: true },
   tractor:   { before: 'field_stubble', after: 'field_plowed', actor: { sprite: 'tractor', h: 58 }, dirt: true },
   plant:     { before: 'field_plowed', after: 'rice_ground', rice: 0, actor: { atlas: 'farmer_motion', row: 3, size: 76 } },
   robot:     { before: 'field_plowed', after: 'rice_ground', rice: 0, actor: { atlas: 'robot_motion', row: 3, size: 74 } },
@@ -2483,7 +2497,10 @@ function drawDemo(c, kind, t, W, H) {
         c.beginPath(); c.moveTo(ax - 22, y - 20); c.lineTo(ax - 34, y - 4); c.lineTo(ax - 42, y + 1); c.stroke();
       }
       demoPose(c, a.atlas, a.row, t / 700, ax, y, a.size, 1);
-    } else demoSprite(c, a.sprite, ax, y + Math.sin(t / 55) * .6, a.h, 1);
+    } else {
+      if (a.tui && demoImg('tui_tiller')) drawTuiAtTiller(c, ax, y, 1, t / 650, a.h / TILLER_H);
+      demoSprite(c, a.sprite, ax, y + Math.sin(t / 55) * .6, a.h, 1);
+    }
     if (d.dirt) for (var i = 0; i < 4; i++) { var u = (t / 380 + i / 4) % 1; demoDots(c, [[ax - 40 - u * 14, y - Math.sin(u * Math.PI) * 8, 2.4 - u, 1.6]], '#7a5a38'); }
     if (d.grain) for (var j = 0; j < 6; j++) { var v = (t / 500 + j / 6) % 1; demoDots(c, [[ax + 6 - v * 30, y - 34 + v * v * 30 - Math.sin(v * 3) * 10, 2.4, 1.4]], '#e6a91e'); }
   } else demoText(c, '✔ เสร็จแล้ว!', W / 2, 30, 20, '#fff');

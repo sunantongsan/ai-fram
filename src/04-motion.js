@@ -37,7 +37,7 @@ function drawFieldHand(t, who) {
   if (t < D.help.until) label(w.x, w.y - 65, '🤝 ลงแขก x3', '#fff', '#2f7d3a');
 }
 function buffaloPosition() {
-  return activeMachine() ? { x: L.wallow.x + 4, y: L.wallow.y + 2, face: 1, wallowing: true } : W.buffalo;
+  return activeMachine() && D.plower !== 'tiller' ? { x: L.wallow.x + 4, y: L.wallow.y + 2, face: 1, wallowing: true } : W.buffalo;
 }
 var STATION_SITE = { thresher: { x: 366, y: 193 }, dryer: { x: 228, y: 195 } };
 function drawGrainStations(t) {
@@ -65,11 +65,25 @@ function drawFieldMachine(key, t) {
     }
   }
 }
+// Tui walks upright behind the walk-behind tractor (ควายเหล็ก), hooves on the handles.
+// tui_tiller.webp: a 12-frame two-legged walk rendered from Chao-Tui.blend; the feet sit at
+// (37.4%, 82.5%) of each cell and the hooves at (61.3%, 55.8%).
+var TILLER_H = 30, TUI_UPRIGHT = 78;
+function drawTuiAtTiller(c, x, y, face, phase, k) {
+  var img = IMG.tui_tiller; if (!img) return false;
+  var size = TUI_UPRIGHT * k, cell = img.naturalHeight, frame = Math.floor(((phase % 1) + 1) % 1 * 12);
+  var gx = x - face * 42.9 * k, gy = y - 2.6 * k;
+  c.fillStyle = 'rgba(40,60,20,.25)'; c.beginPath(); c.ellipse(gx, gy, 12 * k, 4 * k, 0, 0, Math.PI * 2); c.fill();
+  c.save(); c.translate(gx, gy); c.scale(face, 1);
+  c.drawImage(img, frame * cell, 0, cell, cell, -.374 * size, -.825 * size, size, size);
+  c.restore(); return true;
+}
 function drawMachine(t) {
-  var w = W.buffalo;
+  var w = W.buffalo, tiller = D.plower === 'tiller';
   var bounce = w.moving || w.working ? Math.sin(t / 55) * .65 : 0;
   shadow(w.x, w.y, 22);
-  sprite(g, D.plower, w.x, w.y + bounce, D.plower === 'tractor' ? 48 : 33, w.face < 0);
+  if (tiller) drawTuiAtTiller(g, w.x, w.y, w.face < 0 ? -1 : 1, w.moving ? (w.distance || 0) / 26 : w.working ? t / 650 : 0, 1);
+  sprite(g, D.plower, w.x, w.y + bounce, tiller ? TILLER_H : 48, w.face < 0);
   if (w.working) {
     for (var i = 0; i < 3; i++) {
       var phase = (t / 420 + i / 3) % 1;

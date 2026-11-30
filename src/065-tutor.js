@@ -53,7 +53,7 @@ function demoText(c, text, x, y, size, color) {
 // Each clip: before → worker sweeps across → after; the last 18% of the loop holds the result.
 var DEMOS = {
   plow:      { before: 'field_dry', after: 'field_plowed', actor: { atlas: 'tui_motion', row: 3, size: 74 }, dirt: true },
-  tiller:    { before: 'field_stubble', after: 'field_plowed', actor: { sprite: 'tiller', h: 44 }, dirt: true },
+  tiller:    { before: 'field_stubble', after: 'field_plowed', actor: { sprite: 'tiller', h: 34, tui: true }, dirt: true },
   tractor:   { before: 'field_stubble', after: 'field_plowed', actor: { sprite: 'tractor', h: 58 }, dirt: true },
   plant:     { before: 'field_plowed', after: 'rice_ground', rice: 0, actor: { atlas: 'farmer_motion', row: 3, size: 76 } },
   robot:     { before: 'field_plowed', after: 'rice_ground', rice: 0, actor: { atlas: 'robot_motion', row: 3, size: 74 } },
@@ -157,7 +157,10 @@ function drawDemo(c, kind, t, W, H) {
         c.beginPath(); c.moveTo(ax - 22, y - 20); c.lineTo(ax - 34, y - 4); c.lineTo(ax - 42, y + 1); c.stroke();
       }
       demoPose(c, a.atlas, a.row, t / 700, ax, y, a.size, 1);
-    } else demoSprite(c, a.sprite, ax, y + Math.sin(t / 55) * .6, a.h, 1);
+    } else {
+      if (a.tui && demoImg('tui_tiller')) drawTuiAtTiller(c, ax, y, 1, t / 650, a.h / TILLER_H);
+      demoSprite(c, a.sprite, ax, y + Math.sin(t / 55) * .6, a.h, 1);
+    }
     if (d.dirt) for (var i = 0; i < 4; i++) { var u = (t / 380 + i / 4) % 1; demoDots(c, [[ax - 40 - u * 14, y - Math.sin(u * Math.PI) * 8, 2.4 - u, 1.6]], '#7a5a38'); }
     if (d.grain) for (var j = 0; j < 6; j++) { var v = (t / 500 + j / 6) % 1; demoDots(c, [[ax + 6 - v * 30, y - 34 + v * v * 30 - Math.sin(v * 3) * 10, 2.4, 1.4]], '#e6a91e'); }
   } else demoText(c, '✔ เสร็จแล้ว!', W / 2, 30, 20, '#fff');

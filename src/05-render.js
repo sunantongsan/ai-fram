@@ -268,7 +268,7 @@ function render(t, dt, selected) {
   drawWallow(t);
   drawEgrets(t, dt);
   // draw characters back-to-front
-  if (activeMachine()) drawBuffalo(t);
+  if (activeMachine() && D.plower !== 'tiller') drawBuffalo(t);    // the tractor lets Tui rest in the mud
   drawOrder.sort(function (a, b) { return W[a].y - W[b].y; });
   drawOrder.forEach(function (who) {
     if (MACHINES[who]) drawFieldMachine(who, t);

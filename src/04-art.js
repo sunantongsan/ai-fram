@@ -3,7 +3,7 @@
 var ART_LIST = [
   // characters (full body, transparent background, standing on the bottom edge)
   'farmer_front', 'farmer_back', 'tui_front', 'tui_back', 'tui_happy',
-  'farmer_motion', 'tui_motion', 'robot_motion', 'robot_front', 'rice_clumps', 'rice_ground',
+  'farmer_motion', 'tui_motion', 'tui_tiller', 'robot_motion', 'robot_front', 'rice_clumps', 'rice_ground',
   // paddy field tiles (top-down 3/4 view, fill the whole picture, 3:2)
   'field_dry', 'field_plowed', 'field_seedling', 'field_young', 'field_heading', 'field_ripe', 'field_stubble',
   // buildings
