@@ -26,9 +26,9 @@ final class GamePatcher {
     private final android.content.SharedPreferences prefs;
     GamePatcher(Context ctx,Listener listener) {
         this.context=ctx;this.listener=listener;
-        directory=new File(ctx.getFilesDir(),"game-patches");directory.mkdirs();
+        directory=new File(ctx.getFilesDir(),"farm-patches");directory.mkdirs();
         chunkDirectory=new File(directory,"chunks");chunkDirectory.mkdirs();
-        prefs=ctx.getSharedPreferences("game-patches",Context.MODE_PRIVATE);
+        prefs=ctx.getSharedPreferences("farm-patches",Context.MODE_PRIVATE);
     }
     void start() { worker.execute(this::prepare); }
     private void status(String message,int percent) { if(!stopped)listener.progress(message,percent); }
@@ -121,7 +121,7 @@ final class GamePatcher {
             try(InputStream in=context.getAssets().open("patch-bundled.json")){bundled=parse(read(in,1024*1024));}
             JSONArray base=bundled.getJSONArray("files");for(int i=0;i<base.length();i++){JSONObject f=base.getJSONObject(i);bundledHashes.put(f.getString("path"),f.getString("sha256"));}
             previous=load("active.json");if(!complete(previous))previous=bundled;
-            if(origins().isEmpty()){select(previous);status("กำลังเตรียมฐานทัพ…",100);listener.ready();return;}
+            if(origins().isEmpty()){select(previous);status("กำลังเตรียมฟาร์ม…",100);listener.ready();return;}
             JSONObject pending=load("pending.json"),target=null;
             {
                 for(int attempt=0;attempt<2&&!stopped;attempt++){
@@ -147,7 +147,7 @@ final class GamePatcher {
                 }
             }
             if(stopped)return;
-            select(target);status("อัปเดตพร้อมแล้ว • กำลังเข้าสู่ฐานทัพ",100);listener.ready();
+            select(target);status("อัปเดตพร้อมแล้ว • กำลังเข้าสู่ฟาร์ม",100);listener.ready();
         } catch(Exception e){if(!stopped){status("กำลังเปิดข้อมูลเกมที่ติดตั้งไว้",100);selected=null;selectedFiles=Collections.emptyMap();listener.ready();}}
     }
     private boolean local(JSONObject f)throws JSONException {
